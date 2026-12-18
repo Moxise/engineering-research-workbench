@@ -143,7 +143,7 @@ html[data-density="compact"] .meta-head{margin-bottom:4px}
 
 .quick-capture-card{padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px;overflow:hidden}
 .quick-capture-copy{min-width:230px}.quick-capture-copy h3{font-size:15px;margin:4px 0}.quick-capture-copy p{margin:0;color:var(--muted);font-size:10px}
-.quick-capture-actions{display:grid;grid-template-columns:repeat(5,minmax(94px,1fr));gap:8px;flex:1;max-width:850px}
+.quick-capture-actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;flex:1;max-width:850px}
 .quick-action{border:1px solid var(--line);background:var(--surface-2);border-radius:9px;min-height:48px;padding:6px 10px;display:grid;grid-template-columns:21px 1fr;grid-template-rows:auto auto;text-align:left;align-items:center;column-gap:8px;transition:border-color .18s ease,background .18s ease,transform .18s ease,box-shadow .18s ease}
 .quick-action>span{grid-row:1/3;color:var(--accent);font-size:17px}.quick-action b{font-size:12px}.quick-action small{font:9px Consolas,monospace;color:var(--muted);letter-spacing:.08em}
 .quick-action:hover{border-color:color-mix(in srgb,var(--accent) 42%,var(--line));background:var(--accent-soft);transform:translateY(-1px);box-shadow:0 5px 14px rgba(25,47,52,.06)}
@@ -492,3 +492,12 @@ html[data-density="cozy"] .quick-capture-card{padding:20px 22px}
   .agent-context-strip,.agent-composer{margin-inline:0}
 }
 
+
+/* v261217 · 文献条目标记：置顶 / 正在阅读 / 阅读进度（文献列表页） */
+.doc-pin-chip{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:#fff4de!important;border:1px solid #e8c98a!important;color:#9a6516!important;font-size:10.5px!important;font-weight:650;white-space:nowrap;flex:0 0 auto}
+.doc-compact-meta .doc-status.lit-status-pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--border);font-size:10.5px!important;font-weight:700;line-height:18px;white-space:nowrap;flex:0 0 auto;color:var(--muted)!important;background:var(--surface-2)!important}
+.doc-compact-meta .doc-status.lit-status-pill.is-reading{color:#1f64a8!important;background:#e8f3ff!important;border-color:#a9cef2!important}
+.doc-compact-meta .doc-status.lit-status-pill.is-done{color:#1d7a5e!important;background:#e8f7f1!important;border-color:#a8dcc9!important}
+.doc-compact-meta .doc-status.lit-status-pill.is-unread{color:var(--muted)!important;background:var(--surface-2)!important}
+.doc-progress{width:42px;height:4px;border-radius:999px;background:color-mix(in srgb,var(--line) 80%,transparent);overflow:hidden;flex:0 0 auto;display:inline-block;vertical-align:middle}
+.doc-progress i{display:block;height:100%;background:#3d87d6;border-radius:inherit}

@@ -251,7 +251,7 @@ html[data-animations="off"] *,html[data-animations="off"] *::before,html[data-an
 #main .today-metrics strong{font-size:20px!important;line-height:1.1}
 #main .today-metrics span{font-size:11px!important;white-space:nowrap}
 #main .quick-capture-copy{max-width:none!important}
-#main .quick-capture-actions{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch!important;gap:6px!important;overflow:visible!important}
+#main .quick-capture-actions{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr));align-items:stretch!important;gap:6px!important;overflow:visible!important}
 #main .quick-action{height:48px!important;min-height:48px!important;min-width:0!important;max-width:none!important;width:auto!important;padding:5px!important;gap:5px!important}
 
 /* Section labels remain smaller than links while gaining a distinct hierarchy. */

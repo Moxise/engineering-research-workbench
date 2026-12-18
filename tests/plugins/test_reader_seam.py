@@ -84,7 +84,7 @@ def main():
                 pdfCanvas: document.querySelectorAll('canvas').length,
                 ctx: window.ERWReader?.context?.() || null,
             })""")
-            check("阅读区 tab 就绪", {"info", "annotations", "ai"} <= set(shell["tabs"]), f"tabs={shell['tabs']}")
+            check("阅读区 tab 就绪", {"info", "annotations", "compare"} <= set(shell["tabs"]), f"tabs={shell['tabs']}")
             check("PDF 画布已渲染", shell["pdfCanvas"] > 0, f"canvas={shell['pdfCanvas']}")
             check("context() 接缝可用（悬浮球/笔记插件依赖它）",
                   bool(shell["ctx"] and shell["ctx"].get("paper_id")), f"ctx={str(shell['ctx'])[:80]}")

@@ -216,8 +216,19 @@ def migrate_legacy(root: Path | None = None, force_scan: bool = False) -> dict[s
     history.append({k: record[k] for k in ("performed_at", "sources_found", "copied_count")})
     record["history"] = history[-30:]
     tmp_marker = marker.with_suffix(".tmp")
-    tmp_marker.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp_marker.replace(marker)
+    serialized = json.dumps(record, ensure_ascii=False, indent=2)
+    try:
+        tmp_marker.write_text(serialized, encoding="utf-8")
+        tmp_marker.replace(marker)
+    except PermissionError:
+        # Some managed workspaces deny creating temp files or replacing children.
+        try:
+            marker.write_text(serialized, encoding="utf-8")
+        except OSError:
+            pass  # Migration bookkeeping must not prevent the workspace from opening.
+    except OSError:
+        # The marker is diagnostic state; legacy files have already been copied safely.
+        pass
     return record
 
 

@@ -19,6 +19,7 @@
 - 文档、PDF 和 Agent 工作区利用窗口底部空间，各页面随可用窗口宽度铺满，不再在宽屏两侧保留居中空白。条目信息展开时完整显示所有字段，收起后保留完整的“展开”按钮；小窗口容纳不下内容时由整个编辑内容区滚动，信息区不设单独滚动条，保存操作保持可见。项目卡片统一高度，长名称和描述可悬停查看。
 - 桌面专注 / 休息计时由后台时钟负责，切换页面、刷新页面或隐藏到托盘仍继续。到时在当前显示器右下角显示独立置顶提醒，保留至手动点击“知道了”或关闭按钮；点击“打开工作台”会消除提醒并恢复主窗口。提醒适配亮色 / 暗色，不抢占输入焦点；多个未确认的提醒合并显示数量。暂停或重置会停止相应计时，完全退出应用时关闭计时和提醒窗口。
 - 点击托盘图标或右键选择“打开科研工作台”恢复窗口；重复启动 exe 也会唤回原窗口。同一数据目录仅运行一个桌面实例。
+- 桌面版使用目录式打包，运行库随 exe 保存在同目录；启动不需要创建 PyInstaller 临时解包目录，也不依赖启动时的当前工作目录。
 - 完全退出：托盘图标右键 → “退出”。有未保存的 Markdown 时会要求确认；取消退出会恢复窗口。
 - 系统托盘不可用时退回任务栏最小化，避免窗口隐藏后无法找回。
 - `ResearchWorkbench.exe --background` 启动后直接在托盘运行。需要登录后启动时，可把带此参数的快捷方式放到 `Win+R` → `shell:startup` 对应目录。
@@ -51,8 +52,10 @@
 
 这是便携版：默认读取 exe 同级的 `config/` 和 `Workspace/`。把 exe 放在当前项目根目录，会沿用现有配置和资料。也可使用 `ResearchWorkbench.exe --data-dir "D:\ResearchData"` 指定另一数据目录。
 
-将 ZIP 解压到有写入权限的目录后再运行，不要直接在 ZIP 内或 `Program Files` 中启动。首次运行会初始化配置和 Workspace。窗口大小、最大化状态及关闭行为保存在 `window-state.json`；主题、缩放等偏好保存在 `.webview-profile/`；日志为 `workbench.log`。桌面版和 `run.bat` 都会先检查端口：已有同一 Workspace 的服务就复用；端口被其他程序占用时会选择空闲端口，并将选择记在 `desktop-service.json`，让之后两种入口连到同一服务。修改服务监听地址或配置端口后会重新选择。
+将 ZIP 解压到有写入权限的目录后再运行，不要直接在 ZIP 内或 `Program Files` 中启动。首次运行会初始化配置和 Workspace。窗口大小、最大化状态及关闭行为保存在 `window-state.json`；主题、缩放等偏好保存在 `.webview-profile/`；启动日志优先保存在 `%LOCALAPPDATA%\EngineeringResearchWorkbench\Logs\workbench.log`。日志目录不可写不会阻止工作台启动。桌面版和 `run.bat` 都会先检查端口：已有同一 Workspace 的服务就复用；端口被其他程序占用时会选择空闲端口，并将选择记在 `desktop-service.json`，让之后两种入口连到同一服务。修改服务监听地址或配置端口后会重新选择。
 ### 条目转换与浏览导航
+
+条目预览工具栏的「悬浮阅读」会在独立窗口中打开当前正文，并从预览所在段落开始。工作台中尚未保存的标题和正文会实时显示。外部编辑器保存或同步服务更新笔记后，悬浮窗会自动读取最新版本，正在工作台编辑的标题或正文优先显示。可拖动窗口、调整大小、滚动和复制文字。阅读窗默认置顶，点击窗内的「取消置顶」或「置顶」切换状态。点击「收起」可暂时缩成标题条，点击「展开」恢复原来的大小和阅读位置。切换工作台主页面或收起阅读窗期间，阅读窗仍会跟踪原笔记。在另一条目点击「悬浮阅读」可切换到该条目。
 
 条目编辑区右下角的“⋯ → 更改类型”支持灵感、笔记和工作总结互转，保留 ID、标题、正文、项目、标签和创建时间，引用与图谱同步更新；“类型变更记录”可查看历次转换。目标类型兼容的状态会保留，否则使用目标类型的默认状态。文献、里程碑与其他专用类型暂不支持转换。
 
@@ -70,6 +73,10 @@ PDF 在后台画布完成绘制后再显示，缩放期间保留上一帧，随�
 
 引用导出会优先使用信息栏中的 BibTeX，并显示导出条数与缺失清单；显式清空的引用不会从旧笔记中重新导出，全部缺失时不下载空文件。
 
+### 悬浮阅读目录
+
+点击悬浮阅读窗顶部的「目录」，选择任意级别的 Markdown 标题，可查看从该标题到下一个同级或更高级标题之间的内容。点击「跳转到此处」定位到正文。再次点击「目录」或按 `Esc` 可返回原先的阅读位置。
+
 ### 里程碑计划
 
 “里程碑 → 甘特图”将阶段计划和截止节点放在同一张图中：填写开始与截止日期显示阶段条，仅填写截止日期显示菱形节点。点击名称或图中标记，在侧栏修改日期、进度和状态；也可打开原里程碑文档修改，数据保存在同一份 Markdown 的 `start_date`、`due`、`progress` 字段。未设置进度时不会推算；完成状态按 100% 显示。
@@ -80,22 +87,22 @@ PDF 在后台画布完成绘制后再显示，缩放期间保留上一帧，随�
 
 Agent 可以创建或更新阶段计划的开始日期、截止日期、进度、状态和项目。写入先生成可预览字段旧值与新值的草稿，确认后才进入甘特图；过期草稿不会覆盖新计划，未指定日期时保持待排期。
 
-当前默认构建为单文件便携版，与参考 `D:\ResearchWorkbench.exe` 使用相同版本的启动器和 .NET 桥接依赖。EXE 内包含运行库、前端、插件、手册和 PDF 阅读资源，无需同级运行库文件夹。启动时在当前工作目录创建临时 `_MEI*` 文件夹，正常退出后清理；因此启动目录必须可写。双击 EXE 通常使用它所在的目录，创建快捷方式时请将“起始位置”设为 EXE 所在目录。该方式避开本机系统临时目录创建失败，不修改系统 TEMP/TMP。
+当前默认构建为目录式便携版。源码构建后会将可运行副本和同级 `ResearchWorkbench.runtime-v<版本>` 运行库部署到 `%LOCALAPPDATA%\Programs\EngineeringResearchWorkbench`，并保留项目目录作为数据根目录。请从该用户级安装目录启动，或运行 `run_client.bat`；不要直接运行仓库中的构建产物，因为仓库可能带有 Low integrity 标签，Windows 会以受限权限启动它，导致 SQLite WAL 无法写入。便携 ZIP 的 exe 与 runtime 文件夹仍需放在同一目录中；解压到常规可写位置后运行。旧版单文件构建仍可通过 `--layout onefile` 显式生成。
 
-将 ZIP 解压到有写入权限的目录后再运行，不要直接在 ZIP 内或 `Program Files` 中启动。首次运行会初始化配置和 Workspace。窗口大小、最大化状态及关闭行为保存在 `window-state.json`；主题、缩放等偏好保存在 `.webview-profile/`；日志为 `workbench.log`。端口被占用时会使用可用端口，并将其记在 `desktop-service.json`，使重启后的界面偏好仍能恢复；修改服务监听地址或配置端口后会重新选择。
+将 ZIP 解压到有写入权限的目录后再运行，不要直接在 ZIP 内或 `Program Files` 中启动。首次运行会初始化配置和 Workspace。窗口大小、最大化状态及关闭行为保存在 `window-state.json`；主题、缩放等偏好保存在 `.webview-profile/`；启动日志保存在 `%LOCALAPPDATA%\EngineeringResearchWorkbench\Logs\workbench.log`。端口被占用时会使用可用端口，并将其记在 `desktop-service.json`，使重启后的界面偏好仍能恢复；修改服务监听地址或配置端口后会重新选择。
 
 同名 `ResearchWorkbench.exe.config` 仅为本程序启用随包 .NET 程序集加载，修复 Windows 将运行库判定为网络来源而拒绝加载的问题，不修改系统配置。ZIP 已带上该文件；单独移动 EXE 后，首次启动会在 EXE 同级自动补建。已有同名配置文件会原样保留。
 
 升级时先通过托盘退出，再将新版 ZIP 解压到原数据目录。发布 ZIP 仅包含程序、应用加载配置、许可证和本说明，不包含任何个人资料、API Key 或聊天记录。浏览器版仍可通过 `run.bat` / `python server.py` 使用。
 
-若构建时旧程序正在运行，新版会另存为同目录的 `ResearchWorkbench-Updated.exe`。先从托盘退出旧版再打开新版；同目录程序共用数据，旧版未退出时启动新版只会唤回原窗口。`run_client.bat` 会选择最近构建的 exe；ZIP 内仍统一命名为 `ResearchWorkbench.exe`。
+程序统一使用 `ResearchWorkbench.exe`。构建脚本发现旧版仍在运行时会停止并提示先从托盘退出，不再生成 `ResearchWorkbench-Updated.exe`。`run_client.bat` 和开机自启均使用用户级安装目录中的 `ResearchWorkbench.exe`。升级后可删除以前遗留的 `ResearchWorkbench-Updated.exe` 与对应 `.exe.config`；不要删除 `Workspace/`、`config/` 或 `ResearchWorkbench.runtime-*` 数据。
 
 ## 从源码构建
 
 安装 Windows x64 Python 3.11+，双击 `build_client.bat`。它在 `build/.venv` 安装固定版本的桌面依赖，生成：
 
 - 项目根目录 `ResearchWorkbench.exe`；
-- 同名 `ResearchWorkbench.exe.config` 应用加载配置（须与 EXE 一起保留，Updated 版对应 `ResearchWorkbench-Updated.exe.config`）；
+- 同名 `ResearchWorkbench.exe.config` 应用加载配置（须与 EXE 一起保留）；
 - `dist/ResearchWorkbench-Windows-x64.zip`；
 - `dist/windows-build.json`，记录版本、文件大小和 SHA-256；
 - `build_client.log`，记录构建输出。

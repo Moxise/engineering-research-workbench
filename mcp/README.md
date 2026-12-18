@@ -25,6 +25,19 @@ python -m mcp.server --selftest
 
 ### 注册到 MCP 客户端
 
+#### Codex 插件列表
+
+仓库提供一个轻量 Codex 插件包，用于在 Codex 插件列表展示工作台，并注入知识库操作约定。插件复用 Codex 已注册的 `engineering-research-workbench` MCP 服务，不会另起第二个服务进程。
+
+在仓库根目录执行：
+
+```powershell
+codex plugin marketplace add .\codex_plugins
+codex plugin add engineering-research-workbench@engineering-research-workbench
+```
+
+安装后重启 Codex，使插件出现在插件列表。MCP 服务本身仍需按下方方式注册；当前工作台电脑已在 Codex 全局配置中完成该注册。
+
 Trae 的用户级注册表位于 `%APPDATA%\TRAE SOLO CN\User\mcp.json`，在 `mcpServers` 下加一项：
 
 ```json

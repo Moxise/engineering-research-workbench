@@ -1,0 +1,19 @@
+{
+  "name": "engineering-research-workbench",
+  "interface": {
+    "displayName": "工程科研工作台"
+  },
+  "plugins": [
+    {
+      "name": "engineering-research-workbench",
+      "source": {
+        "source": "local",
+        "path": "./plugins/engineering-research-workbench"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Education & Research"
+    }
+  ]
+}

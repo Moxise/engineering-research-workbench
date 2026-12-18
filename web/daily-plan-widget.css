@@ -1,0 +1,81 @@
+.daily-plan-widget,
+.daily-plan-widget-toggle {
+  position: fixed;
+  z-index: 850;
+  right: 20px;
+  bottom: 82px;
+  box-sizing: border-box;
+  color: var(--text, #26364b);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.daily-plan-widget {
+  width: min(310px, calc(100vw - 28px));
+  max-height: min(360px, calc(100vh - 110px));
+  overflow: hidden;
+  border: 1px solid var(--line-strong, #cbd5e3);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  box-shadow: 0 10px 30px #1c2d461f, 0 2px 8px #1c2d4614;
+}
+.daily-plan-widget.is-hidden,
+.daily-plan-widget-toggle.is-hidden { display: none; }
+.daily-plan-widget.is-collapsed { width: min(220px, calc(100vw - 28px)); }
+.daily-plan-widget-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px 6px 11px;
+  border-bottom: 1px solid var(--line, #e2e8f0);
+  background: var(--surface-2, #f6f8fb);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.daily-plan-widget.is-dragging .daily-plan-widget-head,
+.daily-plan-widget-head:active { cursor: grabbing; }
+.daily-plan-widget-head:focus-visible { outline: 2px solid #2c9780; outline-offset: -2px; }
+.daily-plan-widget-mark { color: #2c9780; font-size: 16px; }
+.daily-plan-widget-title { display: grid; min-width: 0; flex: 1; }
+.daily-plan-widget-title strong { font-size: 12px; }
+.daily-plan-widget-title small { color: var(--muted, #728096); font-size: 10px; }
+.daily-plan-widget-tools { display: flex; gap: 3px; }
+.daily-plan-widget-tools button,
+.daily-plan-widget-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #728096);
+  cursor: pointer;
+}
+.daily-plan-widget-tools button { width: 28px; height: 28px; font-size: 16px; }
+.daily-plan-widget-tools button:hover { border-color: var(--line, #e2e8f0); background: var(--surface, #fff); color: var(--text, #26364b); }
+.daily-plan-widget-content { max-height: 250px; overflow: auto; padding: 9px 13px 12px; }
+.daily-plan-widget-content ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.daily-plan-widget-item { padding: 0; overflow-wrap: anywhere; }
+.daily-plan-widget-task { display: flex; align-items: flex-start; gap: 7px; cursor: pointer; }
+.daily-plan-widget-task input { flex: none; width: 14px; height: 14px; margin: 2px 0 0; accent-color: #2c9780; cursor: pointer; }
+.daily-plan-widget-task input:disabled { cursor: wait; }
+.daily-plan-widget-task-text { min-width: 0; overflow-wrap: anywhere; }
+.daily-plan-widget-task input:checked + .daily-plan-widget-task-text { color: var(--muted, #728096); text-decoration: line-through; text-decoration-thickness: 1px; }
+.daily-plan-widget-empty { margin: 0; color: var(--muted, #728096); }
+.daily-plan-widget-content>small { display: block; margin-top: 7px; color: var(--muted, #728096); }
+.daily-plan-widget-editor { display: grid; gap: 8px; padding: 10px; }
+.daily-plan-widget-hint { margin: 0; color: var(--muted, #728096); font-size: 10px; }
+.daily-plan-widget-editor textarea { width: 100%; min-height: 128px; box-sizing: border-box; resize: vertical; border: 1px solid var(--line, #e2e8f0); border-radius: 6px; padding: 8px; background: var(--surface, #fff); color: var(--text, #26364b); font: inherit; }
+.daily-plan-widget-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.daily-plan-widget-actions button { border: 1px solid var(--line, #e2e8f0); border-radius: 6px; padding: 5px 10px; background: var(--surface, #fff); color: var(--text, #26364b); cursor: pointer; font: inherit; }
+.daily-plan-widget-actions button.is-primary { border-color: #277f70; background: #277f70; color: #fff; }
+.daily-plan-widget-actions button:disabled { opacity: .6; cursor: wait; }
+.daily-plan-widget-error { margin: 0; color: var(--danger, #b42318); }
+.daily-plan-widget-content .daily-plan-widget-error { margin-top: 8px; }
+.daily-plan-widget-toggle { min-height: 34px; padding: 0 11px; border-color: var(--line-strong, #cbd5e3); background: var(--surface, #fff); box-shadow: 0 4px 16px #1c2d4626; color: var(--text, #26364b); font-size: 11px; }
+.daily-plan-widget-toggle:hover { border-color: #2c9780; color: #277f70; }
+@media (max-width: 520px) {
+  .daily-plan-widget, .daily-plan-widget-toggle { right: 12px; bottom: 74px; }
+}

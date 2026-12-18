@@ -8,7 +8,6 @@ rem Only build artifacts are changed. Existing config/ and Workspace/ are not to
 set "BUILD_LOG=%CD%\build_client.log"
 set "VENV_DIR=%CD%\build\.venv"
 set "VENV_PY=%VENV_DIR%\Scripts\python.exe"
-set "BUILD_NAME=ResearchWorkbench"
 set "STAGE=initialization"
 > "%BUILD_LOG%" echo ResearchWorkbench desktop build log
 >> "%BUILD_LOG%" echo Working directory: %CD%
@@ -58,26 +57,30 @@ if not exist "VERSION" (
 set "STAGE=PyInstaller packaging"
 echo [3/3] Packaging ResearchWorkbench.exe...
 echo Detailed PyInstaller output is written to build_client.log.
-rem Do not terminate a running application: that could lose unsaved edits.
+rem Windows cannot replace an executable while it is running. Keep one stable name
+rem instead of creating a second "-Updated" executable beside it.
 tasklist /FI "IMAGENAME eq ResearchWorkbench.exe" 2>nul | find /I "ResearchWorkbench.exe" >nul
-if not errorlevel 1 (
-    set "BUILD_NAME=ResearchWorkbench-Updated"
-    echo A running application is retained. Building ResearchWorkbench-Updated.exe instead.
-    >> "%BUILD_LOG%" echo Running app retained; output renamed ResearchWorkbench-Updated.exe.
-)
-"%VENV_PY%" tools\build_windows.py --name "%BUILD_NAME%" >> "%BUILD_LOG%" 2>&1
+if not errorlevel 1 goto :app_running
+tasklist /FI "IMAGENAME eq ResearchWorkbench-Updated.exe" 2>nul | find /I "ResearchWorkbench-Updated.exe" >nul
+if not errorlevel 1 goto :app_running
+"%VENV_PY%" tools\build_windows.py >> "%BUILD_LOG%" 2>&1
 if errorlevel 1 goto :failed
-if not exist "%BUILD_NAME%.exe" (
-    >> "%BUILD_LOG%" echo ERROR: PyInstaller finished without producing %BUILD_NAME%.exe
+if not exist "ResearchWorkbench.exe" (
+	>> "%BUILD_LOG%" echo ERROR: PyInstaller finished without producing ResearchWorkbench.exe
     goto :failed
 )
 
 echo.
-echo SUCCESS: "%CD%\%BUILD_NAME%.exe"
+echo SUCCESS: "%CD%\ResearchWorkbench.exe"
 echo The existing Workspace and config folders were left unchanged.
 echo Full log: "%BUILD_LOG%"
 if /I not "%~1"=="--no-pause" pause
 exit /b 0
+
+:app_running
+echo The workbench is still running. Exit it from the system tray, then run this script again.
+echo The build was stopped to avoid creating a second executable or losing unsaved work.
+exit /b 2
 
 :failed
 echo.

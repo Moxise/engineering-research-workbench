@@ -42,9 +42,15 @@ def _path(project_id):
     if not record:
         raise FileNotFoundError("找不到该项目")
     root = (projects.ensure_workspace() / "Projects").resolve()
-    directory = (root / record["name"]).resolve()
+    name = str(record.get("name") or "")
+    # 项目目录允许是 Windows 目录联接（junction）：对目录做 resolve 会跳到真实路径，
+    # 让 `directory.parent != root` 把「GEO轨道机动STK仿真 → D:/Project/STK/STKSample」
+    # 这类合法绑定误判成越界并返回 400。改为只校验名称段本身不逃逸，不解析链接。
+    if not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise ValueError("流程图路径无效")
+    directory = root / name
     path = directory / "project-flow.json"
-    if directory.parent != root or path.is_symlink() or path.with_suffix(".json.tmp").is_symlink():
+    if path.is_symlink() or path.with_suffix(".json.tmp").is_symlink():
         raise ValueError("流程图路径无效")
     return path
 

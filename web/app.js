@@ -372,11 +372,18 @@
   /* v261022.4 · 本地没有面板级文本缩放模块：给空实现，引用预览照常渲染、只是不能单独缩放正文 */
   window.ERWPaneZoom = window.ERWPaneZoom || { bindText:()=>{} };
 
-  function modal(title, bodyHtml, footerHtml='') {
+  let modalAfterClose;
+  function modal(title, bodyHtml, footerHtml='', afterClose) {
+    modalAfterClose=afterClose;
     $('#modal-title').textContent = title; $('#modal-body').innerHTML = bodyHtml; $('#modal-footer').innerHTML = footerHtml;
     $('#modal-backdrop').classList.remove('hidden');
   }
-  function closeModal(){ $('#modal-backdrop').classList.add('hidden'); }
+  function closeModal(){
+    $('#modal-backdrop').classList.add('hidden');
+    const afterClose=modalAfterClose;
+    modalAfterClose=undefined;
+    afterClose?.();
+  }
 
   function editorPayload(doc){
     const value=id=>$('#'+id)?.value||'',projects=editorProjects();
@@ -605,6 +612,7 @@
             <button class="quick-action" data-quick-doc="notes"><span>▧</span><b>笔记</b></button>
             <button class="quick-action" data-quick-doc="literature"><span>◫</span><b>文献</b></button>
             <button class="quick-action" data-quick-doc="milestones"><span>⚑</span><b>里程碑</b></button>
+            <button class="quick-action" data-daily-plan><span>▣</span><b>今日计划</b></button>
           </div>
         </section>
       </div>
@@ -680,11 +688,44 @@
   }
   /* v261027.4 · 每日日志登记：今天没有研究日志时弹一次提醒，可直接写当天完成的工作并生成日志 */
   const JOURNAL_REMINDER_KEY = 'journalReminder';
+  const JOURNAL_REMINDER_TIME_KEY = 'journalReminderTime';
+  const DAILY_PLAN_DISMISSED_KEY = 'dailyPlanDismissedDate';
+  let journalReminderSnoozeUntil=0;
+  function journalReminderTime(){try{return localStorage.getItem(JOURNAL_REMINDER_TIME_KEY)||'17:00'}catch{return '17:00'}}
   function journalReminderEnabled(){ try{ return localStorage.getItem(JOURNAL_REMINDER_KEY)!=='0'; }catch{ return true; } }
+  function dailyPlanDismissed(date){
+    try{return localStorage.getItem(DAILY_PLAN_DISMISSED_KEY)===date}catch{return false}
+  }
+  async function openDailyPlan(date,{automatic=false}={}){
+    if(automatic&&dailyPlanDismissed(date))return false;
+    let plan={content:''};
+    try{plan=await api('/api/daily-plan?date='+encodeURIComponent(date))||plan}catch{if(automatic)return false}
+    const backdrop=$('#modal-backdrop');
+    if(automatic&&(plan.updated||plan.content||dailyPlanDismissed(date)||!backdrop.classList.contains('hidden')))return false;
+    if(!backdrop.classList.contains('hidden')&&$('#dp-text'))return true;
+    const body=`<div class="journal-reminder"><p class="row-meta">${esc(date)} · 今天最重要的工作是什么？可以按行填写，也可以写下实验、阅读和待解决问题。</p><label class="jr-field"><span>今日工作计划</span><textarea id="dp-text" rows="8" placeholder="1. 完成……\n2. 验证……\n3. 整理……">${esc(plan.content||'')}</textarea></label><p class="field-help jr-error" id="dp-error"></p></div>`;
+    modal('今日工作计划',body,`<button class="secondary-btn" id="dp-later">${automatic?'今天不再提醒':'关闭'}</button><button class="primary-btn" id="dp-save">保存计划</button>`,()=>{
+      if(!input.isConnected)return;
+      try{localStorage.setItem(DAILY_PLAN_DISMISSED_KEY,date)}catch{}
+      startJournalReminderLoop();
+    });
+    const input=$('#dp-text'),button=$('#dp-save'),errorBox=$('#dp-error');
+    $('#dp-later').onclick=closeModal;
+    button.onclick=async()=>{
+      button.disabled=true;errorBox.textContent='';
+      try{
+        await api('/api/daily-plan',{method:'POST',body:{date,content:input.value}});
+        window.dispatchEvent(new Event('daily-plan:updated'));
+        if(input.isConnected)closeModal();
+        toast('今日计划已保存');
+      }catch(error){errorBox.textContent=error.message||String(error);button.disabled=false}
+    };
+    return true;
+  }
   function openJournalReminder(date){
     const body=`<div class="journal-reminder"><p class="row-meta">${esc(date)} · 今天还没有登记研究日志。写下今天完成的工作，会直接生成当天日志草稿。</p><label class="jr-field"><span>今天完成的工作</span><textarea id="jr-text" rows="6" placeholder="例如：完成 RISTDnet 消融实验并整理 4 组指标；读两篇文献、补了笔记"></textarea></label><p class="field-help jr-error" id="jr-error"></p></div>`;
     modal('今天的日志登记', body, `<button class="secondary-btn" id="jr-later">稍后</button><button class="secondary-btn" id="jr-skip">今天不再提醒</button><button class="primary-btn" id="jr-create">登记并打开</button>`);
-    $('#jr-later').onclick=()=>closeModal();
+    $('#jr-later').onclick=()=>{journalReminderSnoozeUntil=Date.now()+30*60*1000;closeModal()};
     $('#jr-skip').onclick=()=>{ try{ localStorage.setItem('journalReminderSkip:'+date,date); }catch{} closeModal(); toast('今天不再提醒'); };
     $('#jr-create').onclick=async()=>{
       const btn=$('#jr-create'), err=$('#jr-error'); btn.disabled=true; if(err)err.textContent='';
@@ -707,6 +748,8 @@
     try{
       const st=await api('/api/journal/today');
       if(!st||!st.date||st.registered)return;
+      const [hour,minute]=journalReminderTime().split(':').map(Number), now=new Date();
+      if(now.getHours()*60+now.getMinutes()<hour*60+minute||Date.now()<journalReminderSnoozeUntil)return;
       if(localStorage.getItem('journalReminderSkip:'+st.date)===st.date)return;
       setTimeout(()=>{
         if($('#modal-backdrop')&&!$('#modal-backdrop').classList.contains('hidden'))return; /* 已有弹窗时不打扰 */
@@ -714,6 +757,12 @@
         openJournalReminder(st.date);
       },1400);
     }catch(e){ /* 提醒失败不影响主流程 */ }
+  }
+  let journalReminderTimer=null;
+  function startJournalReminderLoop(){
+    if(journalReminderTimer)return;
+    checkDailyJournal();
+    journalReminderTimer=setInterval(checkDailyJournal,60000);
   }
   async function openJournalByDate(date){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||'')))return false;
@@ -987,6 +1036,7 @@
       b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}});
     });
     $$('[data-quick-doc]').forEach(b=>b.addEventListener('click',async()=>{if(await navigate(b.dataset.quickDoc))setTimeout(()=>($('#new-doc')||$('#new-ms'))?.click(),30);}));
+    $('[data-daily-plan]')?.addEventListener('click',()=>openDailyPlan(today()));
     const hm=$('#heatmap-month-select'); if(hm)hm.addEventListener('change',async()=>{await setHeatmapMonths(hm.value);await renderOverview();animateMain();});
     const center=$('#overview-ms-center');if(center)center.onclick=centerOverviewMilestone;
     const hs=$('#heatmap-scale-settings'); if(hs)hs.addEventListener('click',openHeatmapScaleSettings);
@@ -1278,8 +1328,10 @@
     const navSeq=state.navSeq,activeId=syncRefresh?state.selectedDoc?.id:null;
     /* v260929 · 文献页保留原有列表/编辑器（BibTeX 同步、自动 cite_key、元数据表单均在此），
        PDF 阅读工作区不整体接管，改由列表页头部按钮进入（openLiteratureWorkspace），两套 UI 共存 */
-    const [docs,projects] = await Promise.all([api('/api/docs?kind='+encodeURIComponent(kind)), api('/api/projects')]);
+    const litReq=kind==='literature'?api('/api/literature?page_size=200').catch(()=>({items:[]})):Promise.resolve(null);
+    const [docs,projects,litData] = await Promise.all([api('/api/docs?kind='+encodeURIComponent(kind)), api('/api/projects'), litReq]);
     if(state.navSeq!==navSeq||kindFromRoute(state.route)!==kind)return false;
+    if(kind==='literature'&&litData){const byDoc={};for(const it of litData.items||[]){if(it.doc_id)byDoc[it.doc_id]=it}for(const d of docs){const it=byDoc[d.id];if(!it)continue;d.reading_status=it.reading_status;d.favorite=it.favorite;d.last_page=it.last_page;d.page_count=it.page_count;if(it.favorite)d.pinned=true}}
     state.docs=docs; state.projects=projects; state.selectedDoc=null;state.draft=null;state.editorBaseline=null;state.dirty=false;
     /* v261008.2 · 标签筛选下拉的候选项：累积本会话已见到的全部标签 */
     state.tagOptions=[...new Set([...(state.tagOptions||[]), ...docs.flatMap(d=>d.tags||[])])].sort((a,b)=>a.localeCompare(b,'zh'));
@@ -1383,7 +1435,13 @@
     const projects=(d.projects||[]).length?(d.projects||[]):(d.project?[d.project]:[]);
     const project=projects[0]||'未关联项目';
     const val=d.due||d.record_date||d.added_date||d.updated;
-    const meta=`<span class="doc-project" title="${esc(project)}">${esc(project)}</span>${markBadges(d)}${d.status?`<span class="doc-status">${esc(d.status)}</span>`:''}${val?`<time>${esc(fmtDate(val))}</time>`:''}`;
+    const isLit=d.kind==='literature';
+    const readMap={"阅读中":"在读","待阅读":"未读","已精读":"已读","已归档":"已读"};
+    const readStatus=isLit?(d.reading_status||readMap[d.status]||'未读'):'';
+    const readProg=isLit&&+d.page_count>0&&+d.last_page>0?{last:+d.last_page,total:+d.page_count,pct:Math.max(1,Math.min(100,Math.round(+d.last_page/+d.page_count*100)))}:null;
+    const litStatusHtml=isLit?`<span class="doc-status lit-status-pill ${readStatus==='在读'?'is-reading':readStatus==='已读'?'is-done':'is-unread'}" title="${readStatus==='在读'&&readProg?`正在阅读：已读到第 ${readProg.last}/${readProg.total} 页（${readProg.pct}%）`:readStatus==='在读'?'正在阅读':readStatus==='已读'?'已读完':'尚未开始阅读'}">${readStatus==='在读'?'📖 正在阅读':readStatus==='已读'?'✓ 已读':'○ 未读'}${readProg?' · P.'+readProg.last+'/'+readProg.total:''}</span>${readProg?`<span class="doc-progress" title="阅读进度 ${readProg.pct}%"><i style="width:${readProg.pct}%"></i></span>`:''}`:(d.status?`<span class="doc-status">${esc(d.status)}</span>`:'');
+    const pinChip=d.pinned?'<span class="doc-pin-chip" title="已置顶文献">📌 置顶</span>':'';
+    const meta=`<span class="doc-project" title="${esc(project)}">${esc(project)}</span>${pinChip}${markBadges(d)}${litStatusHtml}${val?`<time>${esc(fmtDate(val))}</time>`:''}`;
     const attB=d.attachment_exists?'<span class="doc-mini-flag" data-att="1" title="在 PDF 阅读区打开附件">⧉</span>':'';
     const pinB=d.pinned?'<span class="doc-mini-flag" title="已置顶">📌</span>':'';
     return `<article class="doc-item${d.pinned?' pinned':''}" data-doc-id="${d.id}" data-doc-kind="${esc(d.kind||'')}" tabindex="0" role="button" aria-label="打开 ${esc(d.title)}" ${d.draft?'data-doc-draft="true"':''}><input type="checkbox" class="row-select doc-select" ${state.docSelectionMode&&!d.draft?'':'hidden'} ${d.draft?'disabled':''} data-doc-pick="${esc(d.id)}" data-bulk-control aria-label="选择文档：${esc(d.title)}"><div class="doc-type-rail" aria-hidden="true"></div><div class="doc-compact-main"><div class="title">${esc(d.title)}</div><div class="doc-compact-meta">${meta}</div><div class="excerpt">${esc(d.draft?'新建草稿 · 尚未保存':d.excerpt||'')}</div></div><div class="doc-mini-flags">${attB}${pinB}</div></article>`
@@ -1625,7 +1683,7 @@
     <button type="button" data-md="ul" title="无序列表">•</button><button type="button" data-md="ol" title="有序列表">1.</button><button type="button" data-md="task">☑</button><button type="button" data-md="quote">❯</button><button type="button" data-md="hr">—</button><span class="sep"></span>
     <button type="button" data-md="link">↗</button><button type="button" data-md="image">▧</button><button type="button" data-md="wiki">[[ ]]</button><span class="sep"></span>
     <button type="button" data-md="math" title="行内公式">∑</button><button type="button" data-md="mathblock" title="块公式">∑□</button><button type="button" data-md="code">&lt;/&gt;</button><button type="button" data-md="table">▦</button><button type="button" data-md="mermaid" title="Mermaid 绘图（flowchart / sequence / class / state / gantt 等）">◇</button>
-    <div class="editor-tabs"><button class="${state.editorMode==='split'?'active':''}" data-edit-mode="split">分屏</button><button class="${state.editorMode==='edit'?'active':''}" data-edit-mode="edit">编辑</button><button class="${state.editorMode==='preview'?'active':''}" data-edit-mode="preview">预览</button></div>
+    <div class="editor-tabs"><button class="${state.editorMode==='split'?'active':''}" data-edit-mode="split">分屏</button><button class="${state.editorMode==='edit'?'active':''}" data-edit-mode="edit">编辑</button><button class="${state.editorMode==='preview'?'active':''}" data-edit-mode="preview">预览</button><button type="button" id="md-float" title="在独立窗口中阅读当前正文">↗ 悬浮阅读</button></div>
     </div><div class="editor-pane ${state.editorMode==='edit'?'edit-only':state.editorMode==='preview'?'preview-only':''}" id="editor-pane"><textarea class="md-input" id="md-input" spellcheck="false" placeholder="Markdown · GFM 表格/任务列表 · LaTeX · Mermaid · 代码高亮 · [[双链]] · 截图粘贴…">${esc(body)}</textarea><div class="md-preview" id="md-preview"></div></div>`}
 
   function wireEditor(){
@@ -1652,6 +1710,30 @@
     if(bib)bib.addEventListener('input',()=>{if(syncingBib)return;syncingBib=true;const block='```bibtex\n'+bib.value.trim()+'\n```';if(/```bibtex\s*\n[\s\S]*?```/i.test(ta.value))ta.value=ta.value.replace(/```bibtex\s*\n[\s\S]*?```/i,block);else ta.value='## BibTeX\n\n'+block+'\n\n'+ta.value;syncingBib=false;state.dirty=true;debouncedPreview();});
     ta.addEventListener('paste',onPasteImage); ta.addEventListener('dragover',e=>e.preventDefault()); ta.addEventListener('drop',onDropImage);
     $$('[data-edit-mode]').forEach(b=>b.onclick=()=>{state.editorMode=b.dataset.editMode; const p=$('#editor-pane');p.className='editor-pane '+(state.editorMode==='edit'?'edit-only':state.editorMode==='preview'?'preview-only':'');$$('[data-edit-mode]').forEach(x=>x.classList.toggle('active',x.dataset.editMode===state.editorMode)); if(state.editorMode!=='edit')renderMarkdownPreview();});
+    const floatButton=$('#md-float');
+    $('#f-title').addEventListener('input',()=>{
+      const ready=pv._markdownReady;
+      ready?.then(()=>{
+        if(pv.isConnected&&pv._markdownReady===ready&&pv._markdownSource===ta.value){
+          window.ERWFloatingReader?.sync(state.selectedDoc.id,$('#f-title').value.trim()||'未命名条目',pv);
+        }
+      });
+    });
+    floatButton.onclick=async()=>{
+      const title=$('#f-title').value.trim() || '未命名条目';
+      const ready=pv._markdownSource===ta.value?pv._markdownReady:renderMarkdownPreview();
+      floatButton.disabled=true;
+      try{await window.ERWFloatingReader.open(state.selectedDoc,title,pv,ready,{
+        read: (id,signal)=>api('/api/docs/'+encodeURIComponent(id),{signal}),
+        hasDraft: id=>{
+          const doc=state.selectedDoc,input=$('#md-input'),title=$('#f-title');
+          return doc?.id===id&&input&&title&&(input.value!==(doc.body||'')||title.value.trim()!==doc.title);
+        },
+        render: renderSavedReaderPreview,
+      })}
+      catch(error){toast(error.message||'无法打开悬浮阅读窗口',true)}
+      finally{floatButton.disabled=false}
+    };
     $$('[data-md]').forEach(b=>b.onclick=()=>applyMdCommand(b.dataset.md));
   }
   const debouncedPreview=debounce(renderMarkdownPreview,250);
@@ -1767,8 +1849,31 @@
     }
   }
 
-  async function renderMarkdownPreview(){
-    const ta=$('#md-input'), out=$('#md-preview'); if(!ta||!out)return; const seq=++state.previewSeq;out._markdownSeq=seq; const raw=ta.value;
+  function renderMarkdownPreview(){
+    const ta=$('#md-input'),out=$('#md-preview'); if(!ta||!out)return;
+    const id=state.selectedDoc?.id,raw=ta.value;
+    out._markdownSource=raw;
+    const ready=renderDocPreview(out,raw).then(()=>{
+      if(out.isConnected&&out._markdownReady===ready&&ta.value===raw&&state.selectedDoc?.id===id){
+        window.ERWFloatingReader?.sync(id,$('#f-title').value.trim()||'未命名条目',out);
+      }
+    });
+    return out._markdownReady=ready;
+  }
+  async function renderSavedReaderPreview(raw){
+    const preview=document.createElement('div');
+    preview.className='md-preview';
+    preview.setAttribute('inert','');
+    preview.style.cssText='position:fixed;visibility:hidden;inset:0 auto auto 0;width:540px;pointer-events:none';
+    document.body.append(preview);
+    try{await renderDocPreview(preview,raw,false);return preview}
+    finally{
+      window.MathJax?.typesetClear?.([preview]);
+      preview.remove();
+    }
+  }
+  async function renderDocPreview(out,raw,editor=true){
+    const seq=++state.previewSeq;out._markdownSeq=seq;
     let html='';
     if(window.marked && window.DOMPurify){
       const renderer=new marked.Renderer();
@@ -1788,10 +1893,10 @@
         }
         const totalLines=Math.max(lineNo,raw.split('\n').length);
         for(let i=0;i<anchors.length;i++)anchors[i].end=(i+1<anchors.length?anchors[i+1].line:totalLines);
-        state._mdAnchors=anchors.length?anchors:null;
+        if(editor)state._mdAnchors=anchors.length?anchors:null;
         html=parts.map((h,i)=>`<div class="md-block" data-line="${anchors[i].line}">${h}</div>`).join('');
-      }catch(e){console.warn('marked chunked parse failed, fallback whole',e);state._mdAnchors=null;html=marked.parse(raw,opts);}
-    } else {html=basicMarkdown(raw);state._mdAnchors=null;}
+      }catch(e){console.warn('marked chunked parse failed, fallback whole',e);if(editor)state._mdAnchors=null;html=marked.parse(raw,opts);}
+    } else {html=basicMarkdown(raw);if(editor)state._mdAnchors=null;}
     html=html.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_,target,label)=>`<a href="#" class="wiki-link" data-wiki="${esc(target)}">${esc(label||target)}</a>`);
     /* v260924 · 关联条目跳转：符合知识库命名前缀的反引号标题（如 `知识-方法-…`、`文献-…`）自动转为
        可点击链接（点击复用双链逻辑，按目标 kind 路由到笔记/文献/总结等管理页并选中），
@@ -1808,7 +1913,7 @@
     await renderMermaidBlocks(out,seq);
     if(seq!==out._markdownSeq||!document.body.contains(out))return;
     try{await window.ERWRenderLibraries.renderMath([out])}catch(e){console.warn(e)}
-    if(seq!==out._markdownSeq||!document.body.contains(out))return;
+    if(!editor||seq!==out._markdownSeq||!document.body.contains(out))return;
     $$('.wiki-link',out).forEach(a=>a.onclick=async e=>{e.preventDefault();const q=a.dataset.wiki;const results=await api('/api/docs?q='+encodeURIComponent(q));const self=state.selectedDoc&&state.selectedDoc.id;const exact=results.find(x=>x.id===q||x.title===q)||results.find(x=>x.id!==self)||null;if(exact){await openDocRoute(routeForKind(exact.kind),exact.id)}else toast(`未找到关联条目：${q}`,true)});
   }
   window.ERWMarkdown = {renderInto: renderMarkdownInto};
@@ -1835,9 +1940,10 @@
         const saved=await api(doc.draft?'/api/docs':'/api/docs/'+encodeURIComponent(doc.id),{method:'POST',body:doc.draft?{...body,kind:doc.kind}:{...body,...(doc.revision?{expected_revision:state.selectedDoc?.id===doc.id?state.selectedDoc.revision:doc.revision}:{})}});
         window.ERWDocReferences?.invalidate();
         state.draft=null;state.selectedDoc=saved;window.ERWCurrentDoc=saved.id;
+        window.ERWFloatingReader?.saved(doc.id,saved.id);
         // Do not drop edits typed while the request was in flight.
         if(JSON.stringify(editorPayload(doc))===snapshot){renderDocEditor(saved)}
-        else{state.editorBaseline=snapshot;state.dirty=true;$('#doc-open-file').disabled=false;$('#doc-delete').textContent='删除'}
+        else{state.editorBaseline=snapshot;state.dirty=true;$('#doc-open-file').disabled=false;$('#doc-delete').textContent='删除';debouncedPreview()}
         toast('已保存 Markdown');window.dispatchEvent(new Event('workbench:editor-state'));
         await refreshListAfterSave(doc.kind,saved.id);return saved;
       }catch(error){toast('保存失败：'+error.message,true);throw error}
@@ -2406,7 +2512,7 @@
     }
     else if(tab==='llm'){const llm=app.llm||{};const fallbackPresets=[{id:'default',label:'默认（不附加参数）',params:{}},{id:'qwen-low',label:'Qwen · 低思考',params:{enable_thinking:true,thinking_budget:1024}},{id:'qwen-off',label:'Qwen · 无思考',params:{enable_thinking:false}}];const presets=Array.isArray(llm.request_presets)&&llm.request_presets.length?llm.request_presets:fallbackPresets;const presetText=JSON.stringify(presets,null,2);p.innerHTML=`<div class="card-head"><div><h3>Agent 与模型接口</h3><p class="row-meta">API Key 不写入工作台配置、不会上传 git。推荐填入本地私密文件 config/secrets.json（自动注入环境变量，保存后自动生效），或直接设置系统环境变量。</p></div><span class="badge ${llm.has_api_key?'accent':'warn'}">${llm.has_api_key?'环境变量已读取':'环境变量未设置'}</span></div><div class="form-grid"><div class="field"><label>接口名称</label><input id="llm-provider" value="${esc(llm.provider_label||'OpenAI-compatible')}" placeholder="OpenAI-compatible"></div><div class="field"><label>启用 Agent</label><select id="llm-enabled"><option value="1" ${llm.enabled?'selected':''}>启用</option><option value="0" ${!llm.enabled?'selected':''}>关闭</option></select></div><div class="field"><label>协议</label><select id="llm-protocol"><option value="chat_completions" ${llm.protocol!=='responses'?'selected':''}>OpenAI-compatible Chat Completions</option><option value="responses" ${llm.protocol==='responses'?'selected':''}>OpenAI Responses API</option></select></div><div class="field span-2"><label>Base URL</label><input id="llm-base" value="${esc(llm.base_url||'https://api.openai.com/v1')}" placeholder="https://api.openai.com/v1"></div><div class="field span-2"><label>API Key 环境变量名称</label><input id="llm-key-env" value="${esc(llm.api_key_env||'OPENAI_API_KEY')}" placeholder="OPENAI_API_KEY"><span class="field-help">推荐把密钥填入项目 config/secrets.json 的 env 对象（本地私密、不上传 git，保存后自动生效）；也可以在启动工作台前设置系统环境变量。工作台不会读取后写回 Key。</span></div><div class="field span-2"><label>模型</label><input id="llm-model" value="${esc(llm.model||'')}" placeholder="模型 ID"></div><div class="field"><label>显示模型思考过程</label><select id="llm-show-reasoning"><option value="1" ${llm.show_reasoning!==false?'selected':''}>显示（接口返回时）</option><option value="0" ${llm.show_reasoning===false?'selected':''}>隐藏</option></select></div><div class="field"><label>多模态 / 截图识别</label><select id="llm-vision"><option value="1" ${llm.vision_enabled?'selected':''}>开启</option><option value="0" ${!llm.vision_enabled?'selected':''}>关闭</option></select><span class="field-help">需模型支持图片输入（如 qwen-vl / gpt-4o 系列）。开启后 PDF 阅读区 AI 面板可用「截取当前页 / 框选区域」代替选中文本，公式与表格提取更准。</span></div><div class="field"><label>超时 / 秒</label><input id="llm-timeout" type="number" min="5" max="600" value="${Number(llm.timeout||120)}"></div><div class="field"><label>最大输出 tokens（可选）</label><input id="llm-max" type="number" min="0" value="${Number(llm.max_output_tokens||0)}" placeholder="0 = 使用模型默认"></div><div class="field"><label>Temperature（可选）</label><input id="llm-temp" type="number" min="0" max="2" step="0.1" value="${llm.temperature==null?'':Number(llm.temperature)}" placeholder="留空 = 不发送"></div><div class="field"><label>默认请求模式 ID</label><input id="llm-default-preset" value="${esc(llm.default_request_preset||presets[0].id||'default')}" placeholder="default"></div><div class="field span-4"><label>动态请求模式（JSON）</label><textarea id="llm-presets" class="mono" style="min-height:280px">${esc(presetText)}</textarea><span class="field-help">默认提供“默认 / Qwen 低思考 / Qwen 无思考”三套。params 会合并到请求 JSON；可按实际接口修改 enable_thinking、thinking_budget、reasoning_effort 等字段。</span></div><div class="field span-4"><label>系统提示词</label><textarea id="llm-system" style="min-height:130px">${esc(llm.system_prompt||'')}</textarea></div></div><div style="margin-top:14px;display:flex;gap:8px"><button class="primary-btn" id="llm-save">保存模型设置</button><button class="secondary-btn" id="llm-test">测试连接</button></div>`;$('#llm-save').onclick=async()=>{let requestPresets;try{requestPresets=JSON.parse($('#llm-presets').value);if(!Array.isArray(requestPresets)||!requestPresets.length)throw new Error('必须是非空 JSON 数组');const ids=new Set();for(const item of requestPresets){if(!item||typeof item!=='object'||!String(item.id||'').trim()||typeof item.params!=='object'||Array.isArray(item.params))throw new Error('每项必须包含 id、label 和 params 对象');if(ids.has(item.id))throw new Error('预设 id 不能重复：'+item.id);ids.add(item.id)}}catch(e){toast('请求模式 JSON 无效：'+e.message,true);return}app.llm={...llm,provider_label:$('#llm-provider').value.trim()||'OpenAI-compatible',enabled:$('#llm-enabled').value==='1',protocol:$('#llm-protocol').value,base_url:$('#llm-base').value.trim(),api_key_env:$('#llm-key-env').value.trim()||'OPENAI_API_KEY',show_reasoning:$('#llm-show-reasoning').value==='1',vision_enabled:$('#llm-vision').value==='1',model:$('#llm-model').value.trim(),timeout:Math.max(5,Math.min(600,+$('#llm-timeout').value||120)),max_output_tokens:Math.max(0,+$('#llm-max').value||0),temperature:$('#llm-temp').value.trim()===''?null:Math.max(0,Math.min(2,+$('#llm-temp').value||0)),default_request_preset:$('#llm-default-preset').value.trim()||requestPresets[0].id,request_presets:requestPresets,system_prompt:$('#llm-system').value};delete app.llm.api_key;delete app.llm.has_api_key;const saved=await api('/api/config/app',{method:'POST',body:app});state.config.app=saved;cfg.app=saved;state.agentPreset=saved.llm?.default_request_preset||requestPresets[0].id;localStorage.setItem('agentRequestPreset',state.agentPreset);toast('Agent / LLM 设置已保存；API Key 将从环境变量读取')};$('#llm-test').onclick=async()=>{try{$('#llm-test').disabled=true;const r=await api('/api/agent/test',{method:'POST',body:{}});toast(r.models?.length?`连接成功 · ${r.models.slice(0,3).join(' / ')}`:'连接成功')}catch(e){toast(e.message,true)}finally{$('#llm-test').disabled=false}};}
     else if(tab==='literature'){renderLiteratureSettings(p);return}
-    else {const ui=app.ui||{};const pins=new Set(ui.sidebar_pinned_groups||[]);p.innerHTML=`<div class="card-head"><div><h3>界面设置</h3></div></div><div class="form-grid cols-5"><div class="field"><label>默认主题</label><select id="ui-theme"><option value="light" ${ui.theme==='light'?'selected':''}>明亮</option><option value="dark" ${ui.theme==='dark'?'selected':''}>深色</option></select></div><div class="field"><label>里程碑默认视图</label><select id="ui-ms"><option value="timeline">时间轴</option><option value="gantt" ${ui.milestone_default_view==='gantt'?'selected':''}>甘特图</option><option value="list" ${ui.milestone_default_view==='list'?'selected':''}>列表</option><option value="docs" ${ui.milestone_default_view==='docs'?'selected':''}>文档</option></select></div><div class="field"><label>动画</label><select id="ui-anim"><option value="1" ${ui.animations!==false?'selected':''}>启用</option><option value="0" ${ui.animations===false?'selected':''}>关闭</option></select></div><div class="field"><label>科研热力图月份</label><select id="ui-heatmap">${(()=>{const hm=Number(ui.heatmap_months||12);const cs=HEATMAP_MONTH_OPTIONS.includes(hm)?HEATMAP_MONTH_OPTIONS:[...HEATMAP_MONTH_OPTIONS,hm].sort((a,b)=>a-b);return cs.map(n=>`<option value="${n}" ${hm===n?'selected':''}>近 ${n} 个月</option>`).join('')})()}</select></div><div class="field span-2"><label>热力图活动量分界</label><div class="heatmap-settings-thresholds"><input id="ui-heatmap-threshold-low" type="number" min="1" value="${Number((ui.heatmap_thresholds||state.heatmapThresholds||[1,3])[0]||1)}"><span>低 / 中</span><input id="ui-heatmap-threshold-mid" type="number" min="2" value="${Number((ui.heatmap_thresholds||state.heatmapThresholds||[1,3])[1]||3)}"><span>中 / 高</span></div><span class="field-help">低：1～第一阈值；中：第一阈值+1～第二阈值；高：超过第二阈值。</span></div><div class="field span-2"><label>热力图三档颜色</label><div class="heatmap-settings-colors">${(ui.heatmap_colors||state.heatmapColors||['#C9D4F7','#8297E5','#4059B8']).map((x,i)=>`<label><span>${['低','中','高'][i]}</span><input id="ui-heatmap-color-${i}" type="color" value="${esc(x)}"></label>`).join('')}</div></div><div class="field span-4"><label>侧栏默认常驻展开</label><div class="check-grid">${NAV_GROUPS.map(g=>`<label><input type="checkbox" data-pin-default value="${g.id}" ${pins.has(g.id)?'checked':''}> ${g.label}</label>`).join('')}</div><span class="field-help">侧栏中仍可随时用菱形按钮单独固定；这里决定首次使用或重置后的默认状态。</span></div></div><div class="form-grid" style="margin-top:12px"><div class="field span-2"><label class="as-check" style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="ui-journal-reminder" ${journalReminderEnabled()?'checked':''}> 每天提醒登记研究日志</label><span class="field-help">打开工作台时若当天还没有研究日志，会弹窗提醒，并可直接写下当天完成的工作生成日志。</span></div></div><div style="margin-top:14px"><button class="primary-btn" id="ui-save">保存界面设置</button> <button class="secondary-btn" id="ui-reset-sidebar">应用默认侧栏状态</button></div>`;$('#ui-save').onclick=async()=>{try{localStorage.setItem(JOURNAL_REMINDER_KEY,$('#ui-journal-reminder')?.checked?'1':'0')}catch(e){};app.ui={...ui,theme:$('#ui-theme').value,milestone_default_view:$('#ui-ms').value,graph_default_view:'2d',animations:$('#ui-anim').value==='1',heatmap_months:Math.max(1,Math.min(12,+$('#ui-heatmap').value||12)),heatmap_thresholds:[Math.max(1,Math.round(+$('#ui-heatmap-threshold-low').value||1)),Math.max(Math.max(1,Math.round(+$('#ui-heatmap-threshold-low').value||1))+1,Math.round(+$('#ui-heatmap-threshold-mid').value||3))],heatmap_colors:[0,1,2].map(i=>$('#ui-heatmap-color-'+i).value),sidebar_pinned_groups:$$('[data-pin-default]:checked').map(x=>x.value)};state.heatmapMonths=app.ui.heatmap_months;state.heatmapThresholds=app.ui.heatmap_thresholds||[1,3];state.heatmapColors=app.ui.heatmap_colors||['#C9D4F7','#8297E5','#4059B8'];localStorage.setItem('heatmapMonths',String(state.heatmapMonths));localStorage.setItem('heatmapThresholds',JSON.stringify(state.heatmapThresholds));localStorage.setItem('heatmapColors',JSON.stringify(state.heatmapColors));await api('/api/config/app',{method:'POST',body:app});state.config.app=app;applyTheme(app.ui.theme);toast('界面设置已保存')};$('#ui-reset-sidebar').onclick=()=>{state.sidebarPinned=new Set($$('[data-pin-default]:checked').map(x=>x.value));state.sidebarOpen=new Set([...state.sidebarPinned,'core']);saveSidebarState();renderSidebar();toast('已应用默认侧栏状态')};}
+    else {const ui=app.ui||{};const pins=new Set(ui.sidebar_pinned_groups||[]);p.innerHTML=`<div class="card-head"><div><h3>界面设置</h3></div></div><div class="form-grid cols-5"><div class="field"><label>默认主题</label><select id="ui-theme"><option value="light" ${ui.theme==='light'?'selected':''}>明亮</option><option value="dark" ${ui.theme==='dark'?'selected':''}>深色</option></select></div><div class="field"><label>里程碑默认视图</label><select id="ui-ms"><option value="timeline">时间轴</option><option value="gantt" ${ui.milestone_default_view==='gantt'?'selected':''}>甘特图</option><option value="list" ${ui.milestone_default_view==='list'?'selected':''}>列表</option><option value="docs" ${ui.milestone_default_view==='docs'?'selected':''}>文档</option></select></div><div class="field"><label>动画</label><select id="ui-anim"><option value="1" ${ui.animations!==false?'selected':''}>启用</option><option value="0" ${ui.animations===false?'selected':''}>关闭</option></select></div><div class="field"><label>科研热力图月份</label><select id="ui-heatmap">${(()=>{const hm=Number(ui.heatmap_months||12);const cs=HEATMAP_MONTH_OPTIONS.includes(hm)?HEATMAP_MONTH_OPTIONS:[...HEATMAP_MONTH_OPTIONS,hm].sort((a,b)=>a-b);return cs.map(n=>`<option value="${n}" ${n===hm?'selected':''}>近 ${n} 个月</option>`).join('')})()}</select></div><div class="field span-2"><label>热力图活动量分界</label><div class="heatmap-settings-thresholds"><input id="ui-heatmap-threshold-low" type="number" min="1" value="${Number((ui.heatmap_thresholds||state.heatmapThresholds||[1,3])[0]||1)}"><span>低 / 中</span><input id="ui-heatmap-threshold-mid" type="number" min="2" value="${Number((ui.heatmap_thresholds||state.heatmapThresholds||[1,3])[1]||3)}"><span>中 / 高</span></div><span class="field-help">低：1～第一阈值；中：第一阈值+1～第二阈值；高：超过第二阈值。</span></div><div class="field span-2"><label>热力图三档颜色</label><div class="heatmap-settings-colors">${(ui.heatmap_colors||state.heatmapColors||['#C9D4F7','#8297E5','#4059B8']).map((x,i)=>`<label><span>${['低','中','高'][i]}</span><input id="ui-heatmap-color-${i}" type="color" value="${esc(x)}"></label>`).join('')}</div></div><div class="field span-4"><label>侧栏默认常驻展开</label><div class="check-grid">${NAV_GROUPS.map(g=>`<label><input type="checkbox" data-pin-default value="${g.id}" ${pins.has(g.id)?'checked':''}> ${g.label}</label>`).join('')}</div><span class="field-help">侧栏中仍可随时用菱形按钮单独固定；这里决定首次使用或重置后的默认状态。</span></div></div><div class="form-grid" style="margin-top:12px"><div class="field span-2"><label class="as-check" style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="ui-journal-reminder" ${journalReminderEnabled()?'checked':''}> 每天提醒登记研究日志</label><span class="field-help">默认每天 17:00 提醒；工作台保持打开时会在设定时间弹出，若已登记当天日志则不再提醒。</span></div><div class="field"><label for="ui-journal-time">日志提醒时间</label><input class="search-input" id="ui-journal-time" type="time" value="${esc(journalReminderTime())}"></div></div><div style="margin-top:14px"><button class="primary-btn" id="ui-save">保存界面设置</button> <button class="secondary-btn" id="ui-reset-sidebar">应用默认侧栏状态</button></div>`;$('#ui-save').onclick=async()=>{try{localStorage.setItem(JOURNAL_REMINDER_KEY,$('#ui-journal-reminder')?.checked?'1':'0');localStorage.setItem(JOURNAL_REMINDER_TIME_KEY,$('#ui-journal-time')?.value||'17:00')}catch(e){};app.ui={...ui,theme:$('#ui-theme').value,milestone_default_view:$('#ui-ms').value,graph_default_view:'2d',animations:$('#ui-anim').value==='1',heatmap_months:Math.max(1,Math.min(12,+$('#ui-heatmap').value||12)),heatmap_thresholds:[Math.max(1,Math.round(+$('#ui-heatmap-threshold-low').value||1)),Math.max(Math.max(1,Math.round(+$('#ui-heatmap-threshold-low').value||1))+1,Math.round(+$('#ui-heatmap-threshold-mid').value||3))],heatmap_colors:[0,1,2].map(i=>$('#ui-heatmap-color-'+i).value),sidebar_pinned_groups:$$('[data-pin-default]:checked').map(x=>x.value)};state.heatmapMonths=app.ui.heatmap_months;state.heatmapThresholds=app.ui.heatmap_thresholds||[1,3];state.heatmapColors=app.ui.heatmap_colors||['#C9D4F7','#8297E5','#4059B8'];localStorage.setItem('heatmapMonths',String(state.heatmapMonths));localStorage.setItem('heatmapThresholds',JSON.stringify(state.heatmapThresholds));localStorage.setItem('heatmapColors',JSON.stringify(state.heatmap_colors||state.heatmapColors));await api('/api/config/app',{method:'POST',body:app});state.config.app=app;applyTheme(app.ui.theme);toast('界面设置已保存')};$('#ui-reset-sidebar').onclick=()=>{state.sidebarPinned=new Set($$('[data-pin-default]:checked').map(x=>x.value));state.sidebarOpen=new Set([...state.sidebarPinned,'core']);saveSidebarState();renderSidebar();toast('已应用默认侧栏状态')};}
   }
   /* v260929 · 设置 · 文献 / PDF：PDF 存放路径查看/修改/迁移、打开文件夹、重建关联入口 + AI 阅读助手（启用/请求模式/目标语言/风格指令/输入上限） */
   /* v260929x · 预设动作内置提示词（与 agent.py _ASSIST_PROMPTS 同源，仅作占位提示与「恢复默认」参照；实际默认以后端为准） */
@@ -2546,21 +2652,14 @@
 
   /* v261022.2 · 同步页宿主适配层：上游 sync.js 只认 window.ERWSyncUI，
      这里用本地 #modal / toast / 导航 / 设置页能力实现，不引入上游 app.js 的大改。 */
-  function syncCloseModal(){
-    $('#modal-backdrop').classList.add('hidden');
-    $('#modal-body').innerHTML='';$('#modal-footer').innerHTML='';
-    $('#modal').classList.remove('sync-conflict-modal');
-  }
   function syncModal(title,html,footer){
-    $('#modal-title').textContent=title||'同步';
-    $('#modal-body').innerHTML=html||'';
-    $('#modal-footer').innerHTML=footer||'';
-    $('#modal-close').onclick=()=>syncCloseModal();
-    $('#modal-backdrop').classList.remove('hidden');
-    $('#modal-backdrop').onclick=e=>{if(e.target===$('#modal-backdrop'))syncCloseModal()};
+    modal(title||'同步',html||'',footer||'',()=>{
+      $('#modal-body').innerHTML='';$('#modal-footer').innerHTML='';
+      $('#modal').classList.remove('sync-conflict-modal');
+    });
   }
   window.ERWSyncUI={
-    modal:syncModal, closeModal:syncCloseModal, toast,
+    modal:syncModal, closeModal, toast,
     openSettings:async()=>{if(await navigate('settings'))setTimeout(()=>$('[data-set-tab="sync"]')?.click(),40)},
     applyPreferences(values){
       for(const [k,v] of Object.entries(values||{}))localStorage.setItem(k,String(v));
@@ -2584,7 +2683,7 @@
     await loadBootstrap();renderSidebar();const route=location.hash.slice(1)||'overview';await navigate(route);
     /* v261022.5 · 项目名显示名/证据徽章需要项目记录：一次预取，失败不阻塞首屏 */
     window.ERWResearchUI?.loadProjects?.().catch(()=>{});
-    checkDailyJournal();
+    openDailyPlan(today(),{automatic:true}).then(opened=>{if(!opened)startJournalReminderLoop()});
     /* v261022.2 · 通知外部模块（同步页等）可以开始贴附/轮询；只派发一次 */
     try{ window.dispatchEvent(new Event('workbench:ready')); }catch(e){ console.warn('workbench:ready', e); }
     }catch(e){console.error(e);$('#main').innerHTML=`<div class="card card-pad danger">初始化失败：${esc(e.message)}<br><span class="muted">确认已使用 <span class="mono">python server.py</span> 启动工程。</span></div>`;} }

@@ -17,10 +17,34 @@ from pathlib import Path
 from app import paths
 from app.desktop import DesktopBridge, DesktopController, SingleInstance
 
+_LOG_PATH: Path | None = None
+
 
 def _setup_logging():
+    global _LOG_PATH
     if paths.FROZEN or sys.stdout is None:
-        stream = open(paths.DATA_ROOT / "workbench.log", "w", encoding="utf-8", buffering=1)
+        candidates = []
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            candidates.append(Path(local_app_data) / "EngineeringResearchWorkbench" / "Logs" / "workbench.log")
+        try:
+            import tempfile
+            candidates.append(Path(tempfile.gettempdir()) / "EngineeringResearchWorkbench" / "Logs" / "workbench.log")
+        except OSError:
+            pass
+        candidates.append(paths.DATA_ROOT / "workbench.log")
+        last_error = None
+        for log_path in candidates:
+            try:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                stream = open(log_path, "a", encoding="utf-8", buffering=1)
+                _LOG_PATH = log_path
+                sys.stdout = sys.stderr = stream
+                return
+            except OSError as exc:
+                last_error = exc
+        stream = open(os.devnull, "w", encoding="utf-8", buffering=1)
+        _LOG_PATH = None
         sys.stdout = sys.stderr = stream
 
 
@@ -173,7 +197,7 @@ def _run_window(url: str, cfg: dict, gate: SingleInstance, server_stopped: threa
     webview.settings["DRAG_REGION_SELECTOR"] = ".desktop-drag-region"
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
     window = webview.create_window(
-        controller.title, url, js_api=DesktopBridge(controller), width=width, height=height,
+        controller.title, url, js_api=DesktopBridge(controller, url), width=width, height=height,
         min_size=(min(1000, width), min(680, height)),
         frameless=True, easy_drag=False, shadow=True, resizable=True,
         hidden=True, background_color="#F7F8FB", text_select=True,
@@ -224,8 +248,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", type=Path, help="指定便携数据目录（默认 exe 所在目录）")
     parser.add_argument("--smoke-test", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if args.data_dir:
-        paths.DATA_ROOT = args.data_dir.expanduser().resolve()
+    _setup_logging()
+    data_dir = args.data_dir
+    if data_dir is None and paths.FROZEN:
+        pointer = Path(sys.executable).resolve().parent / "data-root.txt"
+        try:
+            stored_root = pointer.read_text(encoding="utf-8").strip()
+            data_dir = Path(stored_root) if stored_root else None
+        except OSError:
+            pass
+    if data_dir:
+        paths.DATA_ROOT = data_dir.expanduser().resolve()
     paths.DATA_ROOT.mkdir(parents=True, exist_ok=True)
     gate = SingleInstance(paths.DATA_ROOT)
     if not gate.primary:
@@ -234,7 +267,6 @@ def main(argv: list[str] | None = None) -> int:
     httpd = None
     restart = False
     try:
-        _setup_logging()
         httpd, cfg, url = _open_service()
         stopped = None
         if httpd:
@@ -277,5 +309,6 @@ if __name__ == "__main__":
             output.write_text(json.dumps({"ok":False,"error":traceback.format_exc()}), encoding="utf-8")
         elif sys.platform == "win32":
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, f"启动失败：{exc}\n\n请查看数据目录中的 workbench.log。\n需要 Microsoft Edge WebView2 Runtime。", "科研工作台", 0x10)
+            log_path = str(_LOG_PATH) if _LOG_PATH else "用户本地应用数据目录中的 workbench.log"
+            ctypes.windll.user32.MessageBoxW(None, f"启动失败：{exc}\n\n请查看日志文件：{log_path}\n如果日志提示 WebView2 Runtime 缺失，请安装 Microsoft Edge WebView2 Runtime。", "科研工作台", 0x10)
         raise SystemExit(1)

@@ -38,12 +38,21 @@ class SingleInstance:
         prefix = "Local\\ResearchWorkbench." + key
         self._event = self._kernel.CreateEventW(None, False, False, prefix + ".Show")
         if not self._event:
-            raise ctypes.WinError(ctypes.get_last_error())
+            error = ctypes.get_last_error()
+            if error == 5:  # ERROR_ACCESS_DENIED can occur when another instance owns the object.
+                print("[desktop] single-instance event is inaccessible; treating it as an existing instance")
+                self.primary = False
+                return
+            raise ctypes.WinError(error)
         self._handles.append(self._event)
         mutex = self._kernel.CreateMutexW(None, False, prefix + ".Instance")
         error = ctypes.get_last_error()
         if not mutex:
             self.close()
+            if error == 5:
+                print("[desktop] single-instance mutex is inaccessible; treating it as an existing instance")
+                self.primary = False
+                return
             raise ctypes.WinError(error)
         self._handles.append(mutex)
         self.primary = error != 183  # ERROR_ALREADY_EXISTS
@@ -102,6 +111,9 @@ class DesktopController:
         self.focus_timer = FocusTimer(self._focus_completed)
         self.focus_reminder = None
         self.theme = "light"
+        self._reader_window = None
+        self._reader_bridge: FloatingReaderBridge | None = None
+        self._reader_lock = threading.Lock()
 
     def attach(self, window) -> None:
         self.window = window
@@ -236,6 +248,53 @@ class DesktopController:
             return self.request_quit()
         return self.hide()
 
+    def open_reader(self, url: str, snapshot: dict[str, Any]) -> str:
+        import webview
+
+        with self._reader_lock:
+            if self.quitting:
+                raise RuntimeError("工作台正在退出")
+            self._close_reader()
+            bridge = FloatingReaderBridge(snapshot)
+            reader = webview.create_window(
+                f"{snapshot['title']} · 悬浮阅读", url, js_api=bridge,
+                width=540, height=640, min_size=(300, 250), on_top=True,
+                text_select=True, background_color="#18212E" if snapshot["theme"] == "dark" else "#FAFBFD",
+            )
+            if reader is None:
+                raise RuntimeError("无法打开悬浮阅读窗口")
+            bridge._window = self._reader_window = reader
+            self._reader_bridge = bridge
+            reader.events.closed += lambda: self._reader_closed(reader)
+            return reader.uid
+
+    def update_reader(self, token: str, revision: int, snapshot: dict[str, Any]) -> bool:
+        with self._reader_lock:
+            reader, bridge = self._reader_window, self._reader_bridge
+            if reader is None or bridge is None or reader.uid != token or reader.events.closed.is_set():
+                return False
+            previous = bridge.reader_snapshot()
+            if revision > previous["revision"]:
+                bridge._latest = {"revision": revision, "snapshot": snapshot}
+                if snapshot["title"] != previous["snapshot"]["title"]:
+                    reader.set_title(f"{snapshot['title']} · 悬浮阅读")
+                if reader.events.before_load.is_set():
+                    payload = json.dumps(bridge._latest)
+                    reader.run_js(f"window.ERWFloatingReader?.receive?.({payload})")
+            return True
+
+    def _reader_closed(self, reader) -> None:
+        with self._reader_lock:
+            if self._reader_window is reader:
+                self._reader_window = None
+                self._reader_bridge = None
+
+    def _close_reader(self) -> None:
+        reader, self._reader_window = self._reader_window, None
+        self._reader_bridge = None
+        if reader is not None and not reader.events.closed.is_set():
+            reader.destroy()
+
     def on_closing(self):
         if self.quitting:
             return True
@@ -320,6 +379,8 @@ class DesktopController:
             if self.focus_reminder:
                 self.focus_reminder.close()
             self.save_state(self.state)
+            with self._reader_lock:
+                self._close_reader()
             if self.window:
                 self.window.destroy()
             return True
@@ -406,11 +467,78 @@ class DesktopController:
             print(f"[desktop] native corner preference unavailable: {exc}")
 
 
+class FloatingReaderBridge:
+    def __init__(self, snapshot: dict[str, Any]):
+        self._latest = {"revision": 0, "snapshot": snapshot}
+        self._window = None
+        self._expanded_layout = None
+
+    def reader_snapshot(self):
+        return self._latest
+
+    def _native_window(self):
+        window = self._window
+        if window is None or window.events.closed.is_set():
+            raise RuntimeError("阅读窗口已关闭")
+        return window.native
+
+    def reader_set_pinned(self, pinned: bool) -> bool:
+        from System import Action
+
+        value = pinned is True
+        self._native_window().Invoke(Action(lambda: setattr(self._window, "on_top", value)))
+        return self._window.on_top
+
+    def reader_set_collapsed(self, collapsed: bool) -> bool:
+        from System import Action
+        from System.Drawing import Size
+        from System.Windows.Forms import FormWindowState, Screen
+
+        native = self._native_window()
+        requested = collapsed is True
+
+        def resize():
+            if requested == (self._expanded_layout is not None):
+                return
+            right, top = native.Right, native.Top
+            work = Screen.FromControl(native).WorkingArea
+            if requested:
+                maximized = native.WindowState == FormWindowState.Maximized
+                if maximized:
+                    native.WindowState = FormWindowState.Normal
+                self._expanded_layout = native.Size, native.MinimumSize, maximized, native.MaximizeBox
+                native.MaximizeBox = False
+                native.MinimumSize = Size(0, 0)
+                scale = native.DeviceDpi / 96
+                native.ClientSize = Size(round(360 * scale), round(54 * scale))
+            else:
+                size, minimum, maximized, maximize_box = self._expanded_layout
+                native.MinimumSize = minimum
+                native.Size = Size(min(size.Width, work.Width), min(size.Height, work.Height))
+                native.MaximizeBox = maximize_box
+                self._expanded_layout = None
+
+            native.Left = max(work.Left, min(right, work.Right) - native.Width)
+            native.Top = max(work.Top, min(top, work.Bottom - native.Height))
+            if not requested and maximized:
+                native.WindowState = FormWindowState.Maximized
+
+        native.Invoke(Action(resize))
+        return self._expanded_layout is not None
+
+
 class DesktopBridge:
     """Window operations and the background focus clock for the local page."""
 
-    def __init__(self, controller: DesktopController):
+    def __init__(self, controller: DesktopController, url: str):
         self._controller = controller
+        self._reader_url = url.rstrip("/") + "/floating-reader.html"
+
+    def desktop_open_reader(self, snapshot: dict[str, Any]):
+        return self._controller.open_reader(self._reader_url, snapshot)
+
+    def desktop_update_reader(self, token: str, revision: int, snapshot: dict[str, Any]):
+        return self._controller.update_reader(token, revision, snapshot)
 
     def desktop_get_state(self):
         return self._controller.snapshot()

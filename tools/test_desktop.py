@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import os
 import json
+import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tempfile
 import threading
@@ -19,6 +20,125 @@ from ctypes import wintypes
 
 
 class DesktopTests(unittest.TestCase):
+    def test_build_guard_rejects_running_canonical_or_legacy_process(self):
+        from tools import build_windows
+
+        for image in ("ResearchWorkbench.exe", "ResearchWorkbench-Updated.exe"):
+            with self.subTest(image=image), patch.object(
+                build_windows.subprocess, "run",
+                return_value=type("Result", (), {"returncode": 0, "stdout": f'"{image}","123"'})(),
+            ), self.assertRaises(SystemExit):
+                build_windows.ensure_workbench_stopped()
+
+    def test_autostart_prefers_canonical_user_level_desktop_install(self):
+        from app import autostart
+
+        with tempfile.TemporaryDirectory(prefix="erw-install-") as directory:
+            root = Path(directory)
+            install = root / "Programs" / "EngineeringResearchWorkbench"
+            install.mkdir(parents=True)
+            executable = install / "ResearchWorkbench.exe"
+            executable.touch()
+            with patch.object(autostart.paths, "FROZEN", False), \
+                    patch.object(autostart.paths, "DATA_ROOT", root / "source"), \
+                    patch.dict(os.environ, {"LOCALAPPDATA": str(root)}):
+                self.assertEqual(autostart._desktop_exe(), executable)
+
+    def test_autostart_ignores_legacy_updated_executable(self):
+        from app import autostart
+
+        with tempfile.TemporaryDirectory(prefix="erw-install-") as directory:
+            root = Path(directory)
+            install = root / "Programs" / "EngineeringResearchWorkbench"
+            install.mkdir(parents=True)
+            (install / "ResearchWorkbench-Updated.exe").touch()
+            with patch.object(autostart.paths, "FROZEN", False), \
+                    patch.object(autostart.paths, "DATA_ROOT", root / "source"), \
+                    patch.dict(os.environ, {"LOCALAPPDATA": str(root)}):
+                self.assertIsNone(autostart._desktop_exe())
+
+    def test_single_instance_access_denied_is_treated_as_existing(self):
+        from app.desktop import SingleInstance
+
+        class ApiCall:
+            def __init__(self, result):
+                self.result = result
+
+            def __call__(self, *_args):
+                return self.result
+
+        cases = ((0, 1), (123, 0))
+        for event_handle, mutex_handle in cases:
+            with self.subTest(event_handle=event_handle, mutex_handle=mutex_handle):
+                kernel = type("Kernel", (), {
+                    "CreateEventW": ApiCall(event_handle),
+                    "CreateMutexW": ApiCall(mutex_handle),
+                    "SetEvent": ApiCall(1),
+                    "WaitForSingleObject": ApiCall(0xFFFFFFFF),
+                    "CloseHandle": ApiCall(1),
+                })()
+                with patch("app.desktop.ctypes.WinDLL", return_value=kernel), \
+                        patch("app.desktop.ctypes.get_last_error", return_value=5):
+                    instance = SingleInstance(Path("C:/workbench"))
+                self.assertFalse(instance.primary)
+                instance.close()
+
+    def test_workspace_migration_marker_permission_error_does_not_abort(self):
+        from app import workspace
+
+        with tempfile.TemporaryDirectory(prefix="erw-migration-") as directory:
+            root = Path(directory)
+            system = root / "System"
+            system.mkdir()
+            write_text = Path.write_text
+
+            def deny_temp_marker(path, *args, **kwargs):
+                if path.name == "migration.tmp":
+                    raise PermissionError("access denied")
+                return write_text(path, *args, **kwargs)
+
+            with patch.object(workspace, "detect_legacy_sources", return_value=[]), \
+                    patch.object(workspace, "get_app", return_value={"workspace_migration": {"copy_legacy_data": True}}), \
+                    patch.object(Path, "write_text", deny_temp_marker):
+                result = workspace.migrate_legacy(root)
+
+            self.assertEqual(result["copied_count"], 0)
+            self.assertTrue((system / "migration.json").is_file())
+
+    def test_workspace_migration_marker_unwritable_does_not_abort(self):
+        from app import workspace
+
+        with tempfile.TemporaryDirectory(prefix="erw-migration-") as directory:
+            root = Path(directory)
+            (root / "System").mkdir()
+
+            def deny_marker(path, *args, **kwargs):
+                if path.name in {"migration.tmp", "migration.json"}:
+                    raise PermissionError("access denied")
+                return Path.write_text(path, *args, **kwargs)
+
+            with patch.object(workspace, "detect_legacy_sources", return_value=[]), \
+                    patch.object(workspace, "get_app", return_value={"workspace_migration": {"copy_legacy_data": True}}), \
+                    patch.object(Path, "write_text", deny_marker):
+                result = workspace.migrate_legacy(root)
+
+            self.assertEqual(result["copied_count"], 0)
+
+    def test_frozen_logging_uses_user_local_app_data(self):
+        with tempfile.TemporaryDirectory(prefix="erw-logs-") as directory:
+            root = Path(directory)
+            with patch.object(client.paths, "FROZEN", True), \
+                    patch.object(client.paths, "DATA_ROOT", root / "data"), \
+                    patch.object(client, "_LOG_PATH", None), \
+                    patch.dict(os.environ, {"LOCALAPPDATA": str(root / "local")}), \
+                    patch.object(client.sys, "stdout", None), \
+                    patch.object(client.sys, "stderr", None):
+                client._setup_logging()
+                stream = client.sys.stdout
+                self.assertEqual(client._LOG_PATH, root / "local" / "EngineeringResearchWorkbench" / "Logs" / "workbench.log")
+                self.assertTrue(client._LOG_PATH.is_file())
+                stream.close()
+
     @unittest.skipUnless(sys.platform == "win32", "Windows tray API")
     def test_tray_filter_access_denied_keeps_created_window(self):
         from app.windows_tray import WindowsTrayIcon, win32

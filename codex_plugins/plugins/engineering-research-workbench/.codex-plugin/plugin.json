@@ -1,0 +1,24 @@
+{
+  "name": "engineering-research-workbench",
+  "version": "1.0.0",
+  "description": "Use the Engineering Research Workbench MCP for project knowledge, workflows, canvas, and tasks.",
+  "author": {
+    "name": "Engineering Research Workbench"
+  },
+  "license": "Proprietary",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "工程科研工作台",
+    "shortDescription": "检索和维护工程科研知识库",
+    "longDescription": "通过工作台 MCP 管理知识条目、项目、工程画布、待办和文献导出，并遵守工作区的数据与命名规范。",
+    "developerName": "Engineering Research Workbench",
+    "category": "Education & Research",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "在工程科研工作台中检索相关知识和项目记录"
+    ]
+  }
+}

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import sys
+import os
 from pathlib import Path
 
 from app import paths
@@ -47,8 +48,16 @@ def _desktop_exe() -> Path | None:
     """打包后的桌面版 exe（与当前 Workspace 同目录）；没有就返回 None。"""
     if paths.FROZEN:
         return Path(sys.executable).resolve()
-    candidate = Path(paths.DATA_ROOT) / "ResearchWorkbench.exe"
-    return candidate if candidate.is_file() else None
+    root = Path(paths.DATA_ROOT)
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        installed = Path(local_app_data) / "Programs" / "EngineeringResearchWorkbench" / "ResearchWorkbench.exe"
+        if installed.is_file():
+            return installed
+    candidate = root / "ResearchWorkbench.exe"
+    if candidate.is_file():
+        return candidate
+    return None
 
 
 def command() -> str:

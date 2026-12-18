@@ -28,6 +28,8 @@ const S={
   writeDirect:false, /* 当前有效写入模式：true=直接落盘；false=草稿确认 */
   writeOverride:null, /* null=跟随人设默认；boolean=用户在本次人设下手动覆盖 */
   draftState:{},     /* draft_id -> {status, result} 本地面板内状态 */
+  draftInfo:{},      /* draft_id -> 完整草稿（含 args/changes），用于确认前审核预览 */
+  _draftInfoTried:new Set(),
   personaId:localStorage.getItem("fabPersona")||(window.__FAB_DEFAULT_PERSONA__||"executor"), /* v260930g · 默认执行助手（含知识库写工具）；老用户尊重已存选择 */
   personas:null,     /* v260930 · M3 人设缓存（首次打开面板时拉取） */
   relatedCache:new Map(), /* v261009p · 按 paper_id:page 缓存关联结果，避免前后翻页重复全库匹配；有界 LRU 控制内存 */
@@ -165,7 +167,7 @@ function mount(host){
     if(d){attachImage(d);openPanel();toastInPanel("已附加框选截图")}
     else{openPanel();toastInPanel("框选已取消或未截到区域",true)}
   };
-  q("#fab-new").onclick=async()=>{try{const s=await api("/api/agent/sessions",{method:"POST",body:{}});S.session=s.id;S.messages=[];S.draftState={};S.view="chat";paintView();paintContext();toastInPanel("已新建对话")}catch(e){toastInPanel(e.message,true)}};
+  q("#fab-new").onclick=async()=>{try{const s=await api("/api/agent/sessions",{method:"POST",body:{}});S.session=s.id;S.messages=[];S.draftState={};S.draftInfo={};S._draftInfoTried=new Set();S.view="chat";paintView();paintContext();toastInPanel("已新建对话")}catch(e){toastInPanel(e.message,true)}};
   q("#fab-send").onclick=()=>{ /* v260930l · 发送中再点=停止生成（abort 流式请求，后端随之中止） */
     if(S.sending){S.abortCtl?.abort();return}
     send();
@@ -584,9 +586,14 @@ async function syncDraftStatuses(){
     const list=await api("/api/agent/drafts?status=");
     if(!Array.isArray(list))return;
     const ids=new Set(S.messages.flatMap(m=>Array.isArray(m.drafts)?m.drafts.map(d=>d.draft_id):[]));
+    S.draftInfo=S.draftInfo||{};
     let changed=false;
     for(const d of list){
-      if(!ids.has(d.id)||d.status==="pending")continue;
+      if(!ids.has(d.id))continue;
+      if(JSON.stringify(S.draftInfo[d.id]||null)!==JSON.stringify(d)){
+        S.draftInfo[d.id]=d;changed=true;
+      }
+      if(d.status==="pending")continue;
       const cur=S.draftState[d.id];
       if(!cur||cur.status!==d.status){S.draftState[d.id]={status:d.status,result:d.result||cur?.result};changed=true}
     }
@@ -743,6 +750,54 @@ function toolTraceHtml(m){
    已处理＝折成一行汇总（✓ 已确认 N / ✗ 已拒绝 M），明细收进 <details> 默认收起。
    注意：data-draft-confirm / -reject / -confirm-all / -reject-all 四个钩子必须保留——批量确认靠
    msgEl.querySelectorAll("[data-draft-confirm]") 收集 id（见 wireDrafts）。 */
+const DRAFT_KIND_NAMES={idea:"想法",journal:"日志",note:"笔记",experiment:"实验",milestone:"里程碑",summary:"总结",literature:"文献"};
+const DRAFT_FIELD_NAMES={kind:"类型",title:"标题",name:"名称",category:"类别",body:"正文",tags:"标签",projects:"项目",status:"状态",kind_marks:"标记",summary_type:"总结类型",record_date:"记录日期",due:"截止日期",added_date:"收录日期",start_date:"开始日期",progress:"进度",append:"追加",doc_id:"条目ID",expected_revision:"版本",expected_version:"版本"};
+function draftDisplayValue(v){
+ if(v===null||v===undefined||v==="")return "（空）";
+ if(Array.isArray(v))return v.length?v.join("、"):"（空）";
+ if(typeof v==="object")return JSON.stringify(v,null,2);
+ return String(v);
+}
+function draftPreviewHtml(d,info){
+ if(!info)return `<div class="fab-draft-preview-wrap"><div class="fab-draft-loading">正在读取草稿内容，稍候显示审核预览…</div></div>`;
+ const args=info.args||{},tool=info.tool||d.tool||"";
+ const kind=args.kind||"";
+ const title=args.title||args.name||d.summary||d.draft_id;
+ const bodyText=typeof args.body==="string"?args.body:"";
+ const meta=[];
+ const add=(k,v)=>{if(v!==undefined&&v!==null&&v!==""&&!(Array.isArray(v)&&!v.length))meta.push(`<span class="fab-draft-meta-item"><b>${esc(k)}</b>${esc(Array.isArray(v)?v.join("、"):String(v))}</span>`)};
+ add("操作",tool);
+ if(kind)add("类型",DRAFT_KIND_NAMES[kind]?DRAFT_KIND_NAMES[kind]+"（"+kind+"）":kind);
+ add("标题",title);
+ if(args.status)add("状态",args.status);
+ if(args.projects&&args.projects.length)add("项目",args.projects.join("、"));
+ if(args.tags&&args.tags.length)add("标签",args.tags.join("、"));
+ if(args.kind_marks&&args.kind_marks.length)add("标记",args.kind_marks.join("、"));
+ for(const k of ["summary_type","record_date","due","added_date","start_date","progress"]){if(args[k]!==undefined&&args[k]!=="")add(DRAFT_FIELD_NAMES[k]||k,args[k]);}
+ let changesHtml="";
+ if(Array.isArray(info.changes)&&info.changes.length){
+  const ch=info.changes.filter(c=>c&&c.field!=="body"&&c.field!=="content");
+  if(ch.length){changesHtml=`<div class="fab-draft-changes"><div class="fab-draft-section-label">字段变更（审核后生效）</div>${ch.map(c=>`<div class="fab-draft-change"><span class="k">${esc(DRAFT_FIELD_NAMES[c.field]||c.field)}</span><span class="before">${esc(draftDisplayValue(c.before))}</span><span class="arrow">→</span><span class="after">${esc(draftDisplayValue(c.after))}</span></div>`).join("")}</div>`;}
+ }
+ let bodyHtml="";
+ if(bodyText){
+  const label=args.kind==="note"?"笔记正文":args.append?"追加正文（将追加到现有正文末尾）":tool==="kb_update_entry"?"更新后正文":"将写入的正文";
+  bodyHtml=`<div class="fab-draft-body"><div class="fab-draft-section-label">${label}</div><div class="fab-draft-body-md fab-body" data-md="${esc(bodyText)}">${mdRender(bodyText)}</div></div>`;
+ }else{
+  const omit=new Set(["kind","title","name","body","tags","projects","status","kind_marks","summary_type","record_date","due","added_date","start_date","progress","expected_revision","expected_version","append","doc_id"]);
+  const extra=Object.keys(args).filter(k=>!omit.has(k)&&args[k]!==undefined&&args[k]!==""&&!(Array.isArray(args[k])&&!args[k].length));
+  if(extra.length){bodyHtml=`<div class="fab-draft-body"><div class="fab-draft-section-label">参数内容</div><div class="fab-draft-kv">${extra.map(k=>`<div><span class="k">${esc(k)}</span><span class="v">${esc(draftDisplayValue(args[k]))}</span></div>`).join("")}</div></div>`;}
+ }
+ const hasContent=meta.length||bodyHtml||changesHtml;
+ return `<div class="fab-draft-preview-wrap"><details class="fab-draft-details" open>
+   <summary><span>笔记内容预览 · 请审核</span><span class="fab-draft-stamp">待审核</span></summary>
+   ${meta.length?`<div class="fab-draft-meta">${meta.join("")}</div>`:""}
+   ${changesHtml}${bodyHtml}
+   ${!bodyHtml&&!changesHtml?`<pre class="fab-draft-json">${esc(JSON.stringify(args,null,2))}</pre>`:""}
+   ${!hasContent?`<pre class="fab-draft-json">${esc(JSON.stringify(info,null,2))}</pre>`:""}
+   <div class="fab-drafts-note">以上是确认后将写入的完整内容；确认前不会落盘，请审核后点「确认」或「拒绝」。</div>
+ </details></div>`;
+}
 function draftHtml(m,stateMap){
   const drafts=Array.isArray(m.drafts)?m.drafts:[];
   if(!drafts.length)return "";
@@ -756,15 +811,21 @@ function draftHtml(m,stateMap){
       <div class="fab-drafts-head"><span class="hd">◔ ${pend.length} 篇待确认</span>${pend.length>=2?`
         <button type="button" class="go" data-draft-confirm-all="1">✓ 全部确认</button>
         <button type="button" data-draft-reject-all="1">✗ 全部拒绝</button>`:""}</div>
-      ${pend.map(d=>`<div class="fab-drow" data-draft="${esc(d.draft_id)}">
-        <span class="dt-badge tool">${esc(d.tool)}</span>
-        <span class="fab-drow-title" title="${esc(d.summary||d.draft_id)}">${esc(d.summary||d.draft_id)}</span>
-        <span class="fab-drow-acts">
-          <button type="button" class="go" data-draft-confirm="${esc(d.draft_id)}" title="确认并落盘">✓ 确认</button>
-          <button type="button" data-draft-reject="${esc(d.draft_id)}" title="拒绝，不写入">✗ 拒绝</button>
-        </span>
-      </div>`).join("")}
-      <div class="fab-drafts-note">草稿尚未落盘，确认后才写入知识库</div>
+      ${pend.map(d=>{
+        const info=(S.draftInfo&&S.draftInfo[d.draft_id])||null;
+        const title=(info&&info.args&&(info.args.title||info.args.name))||d.summary||d.draft_id;
+        return `<div class="fab-drow" data-draft="${esc(d.draft_id)}">
+        <div class="fab-drow-main">
+          <span class="dt-badge tool">${esc(d.tool)}</span>
+          <span class="fab-drow-title" title="${esc(title)}">${esc(title)}</span>
+          <span class="fab-drow-acts">
+            <button type="button" class="go" data-draft-confirm="${esc(d.draft_id)}" title="确认并落盘">✓ 确认</button>
+            <button type="button" data-draft-reject="${esc(d.draft_id)}" title="拒绝，不写入">✗ 拒绝</button>
+          </span>
+        </div>
+        ${draftPreviewHtml(d,info)}
+      </div>`;}).join("")}
+      <div class="fab-drafts-note">草稿尚未落盘，确认后才写入知识库；请先审核每份草稿的笔记内容</div>
     </div>`);
   }
   if(done.length){
@@ -876,7 +937,7 @@ async function paintHistory(){
     const sec=(label,list)=>list.length?`<div class="fab-hist-sec">${label}</div>${list.map(row).join("")}`:""; /* v260930n · 分组标题 */
     root.innerHTML=`<div class="fab-history-list">${sec("对话",active)}${sec("已归档",archived)}</div>`;
     qa("[data-hist]",root).forEach(b=>b.onclick=()=>{
-      S.session=b.dataset.hist;S.messages=[];S.draftState={};S.relatedItems=[];S.view="chat";paintView();
+      S.session=b.dataset.hist;S.messages=[];S.draftState={};S.draftInfo={};S._draftInfoTried=new Set();S.relatedItems=[];S.view="chat";paintView();
       loadSession();paintContext();
       localStorage.setItem("fabAgentSession",S.session);
     });
@@ -896,7 +957,7 @@ async function paintHistory(){
         if(b.dataset.del===S.session){ /* 删除的是当前会话：切到最近活跃会话或空态 */
           const rest=await api("/api/agent/sessions");
           const next=rest.find(s=>!s.archived);
-          S.session=next?next.id:"";S.messages=[];S.draftState={};S.relatedItems=[];
+          S.session=next?next.id:"";S.messages=[];S.draftState={};S.draftInfo={};S._draftInfoTried=new Set();S.relatedItems=[];
           if(S.session){await loadSession();localStorage.setItem("fabAgentSession",S.session)}
           else{localStorage.removeItem("fabAgentSession")}
           paintContext();
@@ -1110,6 +1171,7 @@ async function send(){
     S.messages=S.messages.slice(0,-1);
     S.messages.push(doneData.assistant);
     S.bubbleSel="";paintContext();updateBallBadge();
+    await syncDraftStatuses(); /* 拉取草稿完整 args/changes，确认前显示审核预览 */
     renderMessages();
     reader.cancel().catch(()=>{}); /* v260930m · 主动释放连接：done 后不再依赖服务器关闭 */
   }catch(e){

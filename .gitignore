@@ -74,6 +74,11 @@
 !mcp/README.md
 !mcp/*.bat
 
+# Codex marketplace wrapper for the existing MCP server
+!codex_plugins/**/
+!codex_plugins/**/*.json
+!codex_plugins/**/*.md
+
 # ==========================================================
 # 插件目录（可增删；插件运行期数据不放这里，见 docs/REFACTOR_PLAN.md §6.3）
 # ==========================================================

@@ -1,10 +1,10 @@
 """（常驻测试 · 原 .scratch/tmp 夹具，v261009.36 迁入 tests/）
 文献笔记「编辑界面」验收（SCOPE §2.2 的另一半）。
 
-1. 阅读区 tab 由内核（信息/批注/AI）+ 插件（笔记）共同组成
+1. 阅读区 tab 由内核（信息/批注）+ 插件（笔记/对照）共同组成
 2. 打开真实 PDF 后，插件贡献的「笔记」tab 在，点开出现编辑器（不是内核代码渲染的）
 3. 读到的正文与核心路由一致；保存后核心路由也能读到（同一份数据）
-4. 「AI 整理」把内容交给阅读器的 AI tab（内核能力由插件经上下文调用）
+4. 「AI 整理」把内容交给阅读器的「对照」tab（内核能力由插件经上下文调用）
 5. 插件停用 → 「笔记」tab 消失（优雅退化），阅读器其余 tab 不受影响
 6. 内核已无 note()/saveNote()/笔记 tab 实现
 """
@@ -118,7 +118,7 @@ with sync_playwright() as p:
     check("PDF 渲染出画布", pdf["canvases"] > 0, f"{pdf['canvases']} 个 canvas；页面区文本：{pdf['pagesText'][:40]}")
     tabs = pg.evaluate("() => Array.from(document.querySelectorAll('#lit-side [data-tab]')).map(e => e.dataset.tab)")
     check("阅读区 tab 行存在", bool(tabs), str(tabs))
-    check("内核 tab 仍在（信息/批注/AI）", {"info", "annotations", "ai"} <= set(tabs), str(tabs))
+    check("内核 tab 仍在（信息/批注/对照）", {"info", "annotations", "compare"} <= set(tabs), str(tabs))
     check("插件贡献的「笔记」tab 出现", "notes" in tabs, str(tabs))
 
     if "notes" in tabs:
@@ -163,13 +163,13 @@ with sync_playwright() as p:
                 const body = document.querySelector('#lit-side-body');
                 return {tab: active ? active.dataset.tab : '', text: body ? body.innerText.slice(0, 60) : ''};
             }""")
-            check("「AI 整理」切到阅读器的 AI tab（内核能力由插件经上下文调用）", ai["tab"] == "ai", str(ai))
+            check("「AI 整理」切到阅读器的「对照」tab（内核能力由插件经上下文调用）", ai["tab"] == "compare", str(ai))
         else:
             # 仍要验证 tab 切换（不依赖 LLM）：点「笔记」tab 的 AI 整理应把面板切到 ai
             pg.click("[data-ln-ai]")
             pg.wait_for_timeout(800)
             ai = pg.evaluate("""() => (document.querySelector('#lit-side [data-tab].active')||{}).dataset?.tab || ''""")
-            check("「AI 整理」仍切到 AI tab（LLM 不可用时也切）", ai == "ai", f"tab={ai}｜{ai_why}")
+            check("「AI 整理」仍切到「对照」tab（LLM 不可用时也切）", ai == "compare", f"tab={ai}｜{ai_why}")
             print(f"  SKIP LLM 调用断言：{ai_why}")
 
     # 环境原因（LLM 配额）导致的 assist 4xx 不计入闸门，但要在输出里点名
@@ -188,8 +188,8 @@ with sync_playwright() as p:
         readerTab: [...document.querySelectorAll('#lit-side [data-tab]')].map(e => e.dataset.tab),
         ai: window.ERWReaderAssist?.get?.()?.tabId || '',
     })""")
-    check("合并后三块能力都在同一插件里（阅读区 + 笔记 tab + AI tab）",
-          merged["avail"] and {"info", "annotations", "notes", "ai"} <= set(merged["readerTab"]) and merged["ai"] == "ai",
+    check("合并后三块能力都在同一插件里（阅读区 + 笔记 tab + 对照 tab）",
+          merged["avail"] and {"info", "annotations", "notes", "compare"} <= set(merged["readerTab"]) and merged["ai"] == "compare",
           str(merged))
     post("/api/plugin-manager/literature-reader/enabled", {"enabled": False})
     pg.reload(wait_until="networkidle", timeout=60000)
@@ -216,7 +216,7 @@ check("阅读区（插件）无 note()/saveNote()/uploadNoteImage 实现",
       and "uploadNoteImage" not in litjs)
 check("阅读区仍保留 insertAtCursor（批注加入笔记等核心流程用）", "function insertAtCursor(" in litjs)
 check("阅读区不再硬编码 data-tab=\"notes\"", 'data-tab="notes"' not in litjs)
-check("合并后的插件声明了两个 readerTab（笔记 + AI）",
+check("合并后的插件声明了两个 readerTab（笔记 + 对照）",
       (ROOT / "plugins" / "literature-reader" / "web" / "panel.js").read_text(encoding="utf-8").count("readerTab") >= 2)
 check("阅读区已搬出内核（web/literature.js 与 literature.css 都不在了）",
       not (ROOT / "web" / "literature.js").exists() and not (ROOT / "web" / "literature.css").exists())

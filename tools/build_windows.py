@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import argparse
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -40,11 +41,37 @@ def stage_resources(root: Path, target: Path) -> list[tuple[Path, str]]:
     return resources
 
 
+def ensure_workbench_stopped() -> None:
+    for image in ("ResearchWorkbench.exe", "ResearchWorkbench-Updated.exe"):
+        result = subprocess.run(
+            ["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True, check=False,
+        )
+        if result.returncode == 0 and image.lower() in result.stdout.lower():
+            raise SystemExit(f"Exit {image} from the system tray, then run the build again.")
+
+
+def migrate_autostart(install: Path, executable: Path) -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        import winreg
+
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
+            current, _kind = winreg.QueryValueEx(key, "EngineeringResearchWorkbench")
+            if "ResearchWorkbench-Updated.exe" in str(current):
+                winreg.SetValueEx(key, "EngineeringResearchWorkbench", 0, winreg.REG_SZ, f'"{executable}"')
+    except (ImportError, FileNotFoundError, OSError):
+        pass
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--name", choices=("ResearchWorkbench","ResearchWorkbench-Updated"), default="ResearchWorkbench")
-    parser.add_argument("--layout", choices=("directory", "onefile"), default="onefile")
+    parser.add_argument("--layout", choices=("directory", "onefile"), default="directory")
     args = parser.parse_args()
+    name = "ResearchWorkbench"
+    ensure_workbench_stopped()
     if sys.platform != "win32" or sys.version_info < (3, 11) or struct.calcsize("P") != 8:
         raise SystemExit("Build with Windows x64 Python 3.11+ in build/.venv.")
     if sys.prefix == sys.base_prefix:
@@ -65,10 +92,10 @@ def main() -> None:
         resources = stage_resources(ROOT, Path(temporary))
         data_args = [arg for source, dest in resources for arg in ("--add-data", f"{source};{dest}")]
         layout_args = (["--onedir", "--contents-directory", runtime_name]
-                       if args.layout == "directory" else ["--onefile", "--runtime-tmpdir", "."])
+                       if args.layout == "directory" else ["--onefile"])
         subprocess.run([
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", *layout_args, "--windowed",
-            "--name", args.name, "--distpath", output, "--specpath", str(build),
+            "--name", name, "--distpath", output, "--specpath", str(build),
             "--workpath", str(build / "pyinstaller"), "--icon", str(icon),
             *data_args, "--add-data", f"{ROOT / 'VERSION'};.",
             "--collect-submodules", "app", "--collect-submodules", "core",
@@ -76,15 +103,30 @@ def main() -> None:
             "--hidden-import", "xml.sax.saxutils",
             "--add-data", f"{icon};.", str(ROOT / "client.py"),
         ], cwd=ROOT, check=True)
-        built = Path(output) / args.name if args.layout == "directory" else Path(output)
+        built = Path(output) / name if args.layout == "directory" else Path(output)
         if args.layout == "directory":
             shutil.copytree(built / runtime_name, ROOT / runtime_name, dirs_exist_ok=True)
-        shutil.copy2(built / (args.name + ".exe"), ROOT / (args.name + ".exe"))
+        shutil.copy2(built / (name + ".exe"), ROOT / (name + ".exe"))
         staged_runtime_files = [p.relative_to(built) for p in (built / runtime_name).rglob("*")
                                 if p.is_file()] if args.layout == "directory" else []
-    executable = ROOT / (args.name + ".exe")
+    executable = ROOT / (name + ".exe")
     executable_config = executable.with_suffix(".exe.config")
     executable_config.write_text(CLR_CONFIG, encoding="utf-8")
+    local_app_data = Path(os.environ.get("LOCALAPPDATA", ""))
+    if local_app_data:
+        install = local_app_data / "Programs" / "EngineeringResearchWorkbench"
+        install.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(executable, install / executable.name)
+        shutil.copy2(executable_config, install / executable_config.name)
+        if args.layout == "directory":
+            shutil.copytree(ROOT / runtime_name, install / runtime_name, dirs_exist_ok=True)
+        (install / "data-root.txt").write_text(str(ROOT), encoding="utf-8")
+        migrate_autostart(install, install / executable.name)
+        for legacy in (ROOT / "ResearchWorkbench-Updated.exe",
+                       ROOT / "ResearchWorkbench-Updated.exe.config",
+                       install / "ResearchWorkbench-Updated.exe",
+                       install / "ResearchWorkbench-Updated.exe.config"):
+            legacy.unlink(missing_ok=True)
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     archive = dist / "ResearchWorkbench-Windows-x64.zip"

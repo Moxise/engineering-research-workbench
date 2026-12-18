@@ -118,7 +118,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "category_word": True,
         "statuses": ["草稿", "整理中", "稳定", "已归档"],
         "date_field": None,
-        "default_sections": ["摘要", "正文", "关联"],
+        "default_sections": ["摘要", "正文", "图表与可视化（按需）", "关联"],
     },
     "milestone": {
         "dir": "Knowledge/Milestones",
@@ -138,7 +138,8 @@ KINDS: dict[str, dict[str, Any]] = {
         "statuses": ["计划", "进行中", "完成", "受阻", "已归档"],
         "date_field": "record_date",
         "default_sections": [
-            "摘要", "目标与假设", "配置与参数", "数据与口径", "结果", "结论与失效模式", "留档路径",
+            "摘要", "目标与假设", "配置与参数", "数据与口径", "结果", "结果图与可视化（按需）",
+            "结论与失效模式", "留档路径",
             "关联（依据的知识 / 用到的数据 / 同系列实验）",
         ],
     },
@@ -172,7 +173,12 @@ BODY_TEMPLATES: dict[str, str] = {
     "journal": (
         "# {{title}}\n\n## 今日进展\n\n\n## 关键发现\n\n\n## 问题与阻塞\n\n\n## 下一步\n\n- [ ] \n"
     ),
-    "note": "# {{title}}\n\n## 摘要\n\n\n## 正文\n\n\n## 关联\n\n",
+    "note": (
+        "# {{title}}\n\n## 摘要\n\n\n## 正文\n\n\n"
+        "## 图表与可视化（按需）\n\n"
+        "（适合用图说明时，在此嵌入图片并写图注；无合适图片时可省略）\n\n"
+        "## 关联\n\n"
+    ),
     "milestone": "# {{title}}\n\n## 目标\n\n\n## 验收条件\n\n- [ ] \n\n## 进展记录\n\n",
     "summary": (
         "# {{title}}\n\n## 本阶段完成\n\n\n## 结果与产出\n\n\n## 问题与经验\n\n\n## 下一阶段\n\n- [ ] \n"
@@ -193,6 +199,8 @@ BODY_TEMPLATES: dict[str, str] = {
         "## 配置与参数\n\n\n"
         "## 数据与口径\n\n\n"
         "## 结果\n\n\n"
+        "## 结果图与可视化（按需）\n\n"
+        "（适合用图展示时嵌入关键结果图并写图注；无合适图片时可省略）\n\n"
         "## 结论与失效模式\n\n\n"
         "## 留档路径\n\n\n"
         "## 关联\n\n"

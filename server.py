@@ -24,7 +24,7 @@ from app import autostart
 from app import external_access
 from app import versions
 from app import store
-from app import todos
+from app import todos, daily_plans
 from app import workspace
 from app import agent
 from app import agent_tools  # v260930 · M1 Agent 工具调用层
@@ -35,6 +35,7 @@ from app import indexer
 from app.paths import ASSET_ROOT, DATA_ROOT
 from app import literature
 from app import scratch  # v261008 · 操作临时空间 .scratch
+from app import analytics  # v261209 · 知识分析（全量扫描快照，只读）
 from app import sync_service
 from app.sync_engine import mutation_lock, CHUNK
 
@@ -394,6 +395,8 @@ class Handler(BaseHTTPRequestHandler):
                 "doc_id": rows[0]["id"] if rows else "",
                 "title": rows[0]["title"] if rows else "",
             })
+        if path == "/api/daily-plan":
+            return self.send_json(daily_plans.get((q.get("date") or [""])[0] or None))
         if path == "/api/workspace/info":
             info = workspace.workspace_info()
             info["index"] = indexer.status()
@@ -474,6 +477,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(project_flow.get(unquote(flow_route[1])))
         if path == "/api/dashboard":
             return self.send_json(indexer.dashboard())
+        if path == "/api/analytics":  # v261209 · 知识分析：全量条目快照（只读，?refresh=1 绕过缓存）
+            return self.send_json(analytics.snapshot((q.get("refresh") or ["0"])[0] == "1"))
         if path == "/api/graph/overview":
             limit = _q_int(q, "limit", indexer.OVERVIEW_GRAPH_LIMIT, 20, 120)
             return self.send_json(indexer.graph_overview(limit))
@@ -803,6 +808,8 @@ class Handler(BaseHTTPRequestHandler):
             result = todos.delete_many(_batch_ids(payload), completed_only=payload.get("completed_only") is True)
             indexer.refresh_todos()
             return self.send_json(result)
+        if path == "/api/daily-plan":
+            return self.send_json(daily_plans.save(payload))
         if path == "/api/todos":
             normalized = indexer.normalize_project_payload(todos.validate_payload(payload))
             item = todos.create(normalized)

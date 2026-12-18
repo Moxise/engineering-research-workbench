@@ -1,0 +1,163 @@
+/* v261209 · 知识分析页样式。
+ *
+ * 全部规则挂在 [data-plugin="analytics"] 下（内核在挂载点写 data-plugin=<id>），
+ * 只影响本面板，不碰内核选择器（AGENTS.md §二 · P14 红线）。
+ * 颜色一律用内核变量，暗色主题自适应。
+ */
+
+[data-plugin="analytics"] .an-page { display: grid; gap: 14px; }
+
+/* ---------- 工具条 ---------- */
+[data-plugin="analytics"] .an-toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+[data-plugin="analytics"] .an-filter-group { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-plugin="analytics"] .an-filter-kinds { align-items: center; }
+[data-plugin="analytics"] .an-filter-label {
+  font-size: 11px; color: var(--muted); letter-spacing: .04em; margin-right: 2px;
+}
+[data-plugin="analytics"] .an-filter-kinds > span:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-plugin="analytics"] .an-chip {
+  height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); font-size: 12px;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+}
+[data-plugin="analytics"] .an-chip:hover { border-color: var(--line-strong); }
+[data-plugin="analytics"] .an-chip.active {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+[data-plugin="analytics"] .an-chip.active .an-dot { box-shadow: 0 0 0 1px rgba(255, 255, 255, .55); }
+[data-plugin="analytics"] .an-chip-tag { font-weight: 600; }
+[data-plugin="analytics"] .an-dot {
+  width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto;
+}
+[data-plugin="analytics"] .an-project { height: 28px; min-width: 180px; max-width: 260px; }
+[data-plugin="analytics"] .an-refresh { margin-left: auto; height: 28px; }
+
+/* ---------- KPI ---------- */
+[data-plugin="analytics"] .an-kpis {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+}
+[data-plugin="analytics"] .an-kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
+[data-plugin="analytics"] .an-kpi-value { font-size: 22px; line-height: 1.15; font-weight: 700; }
+[data-plugin="analytics"] .an-kpi-label { font-size: 12px; color: var(--text); }
+[data-plugin="analytics"] .an-kpi-note { font-size: 11px; color: var(--muted); }
+
+/* ---------- 双栏 ---------- */
+[data-plugin="analytics"] .an-grid-2 {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px;
+}
+[data-plugin="analytics"] .an-card { min-width: 0; }
+[data-plugin="analytics"] .an-sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+
+/* ---------- 环图 ---------- */
+[data-plugin="analytics"] .an-donut-row {
+  display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 14px; align-items: center;
+}
+[data-plugin="analytics"] .an-donut {
+  width: 132px; height: 132px; border-radius: 50%; position: relative;
+  background: var(--surface-3); margin: 0 auto;
+}
+[data-plugin="analytics"] .an-donut-hole {
+  position: absolute; inset: 26px; border-radius: 50%; background: var(--surface);
+  display: grid; place-items: center; align-content: center; gap: 1px;
+}
+[data-plugin="analytics"] .an-donut-hole b { font-size: 20px; line-height: 1; }
+[data-plugin="analytics"] .an-donut-hole span { font-size: 11px; color: var(--muted); }
+[data-plugin="analytics"] .an-legend { display: grid; gap: 3px; }
+[data-plugin="analytics"] .an-legend-row {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) 34px 40px;
+  align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); text-align: left; cursor: pointer;
+}
+[data-plugin="analytics"] .an-legend-row:hover { background: var(--surface-2); }
+[data-plugin="analytics"] .an-legend-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px;
+}
+[data-plugin="analytics"] .an-legend-pct { font-size: 11px; color: var(--muted); text-align: right; }
+
+/* ---------- 月度柱 ---------- */
+[data-plugin="analytics"] .an-bars {
+  display: flex; align-items: flex-end; gap: 6px; height: 152px; padding-top: 14px;
+}
+[data-plugin="analytics"] .an-bar-col {
+  flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: flex-end; gap: 3px;
+}
+[data-plugin="analytics"] .an-bar-value { font-size: 10px; color: var(--muted); height: 12px; }
+[data-plugin="analytics"] .an-bar {
+  width: 100%; max-width: 26px; min-height: 2px; border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+}
+[data-plugin="analytics"] .an-bar-label { font-size: 10px; color: var(--muted); }
+
+/* ---------- 排行条 ---------- */
+[data-plugin="analytics"] .an-rank { display: grid; gap: 5px; }
+[data-plugin="analytics"] .an-rank-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 100px 36px;
+  align-items: center; gap: 8px; padding: 3px 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); text-align: left; cursor: pointer;
+}
+[data-plugin="analytics"] .an-rank-row:hover { background: var(--surface-2); }
+[data-plugin="analytics"] .an-rank-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px;
+}
+[data-plugin="analytics"] .an-rank-bar {
+  height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden;
+}
+[data-plugin="analytics"] .an-rank-bar i {
+  display: block; height: 100%; border-radius: 999px; background: var(--accent-2);
+}
+[data-plugin="analytics"] .an-rank-count { text-align: right; font-size: 12px; }
+
+/* ---------- 矩阵 ---------- */
+[data-plugin="analytics"] .an-matrix-wrap { overflow-x: auto; }
+[data-plugin="analytics"] .an-matrix {
+  width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed;
+}
+[data-plugin="analytics"] .an-matrix th,
+[data-plugin="analytics"] .an-matrix td {
+  border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: center;
+}
+[data-plugin="analytics"] .an-matrix .an-matrix-name {
+  text-align: left; width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+[data-plugin="analytics"] .an-matrix thead th { color: var(--muted); font-weight: 600; }
+[data-plugin="analytics"] .an-matrix td.is-empty { color: var(--muted); }
+[data-plugin="analytics"] .an-matrix-sum { width: 56px; color: var(--muted); }
+
+/* ---------- 缺口 / 最近 ---------- */
+[data-plugin="analytics"] .an-gaps { display: grid; gap: 6px; }
+[data-plugin="analytics"] .an-gap-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface-2); font-size: 13px;
+}
+[data-plugin="analytics"] .an-gap-row b { font-size: 15px; }
+[data-plugin="analytics"] .an-hint { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
+
+[data-plugin="analytics"] .an-recent { display: grid; gap: 2px; }
+[data-plugin="analytics"] .an-recent-row {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  padding: 6px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text); text-align: left; cursor: pointer;
+}
+[data-plugin="analytics"] .an-recent-row:hover { background: var(--surface-2); }
+[data-plugin="analytics"] .an-recent-title {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px;
+}
+[data-plugin="analytics"] .an-recent-meta { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+[data-plugin="analytics"] .an-empty {
+  padding: 18px; text-align: center; font-size: 12px; color: var(--muted);
+}
+[data-plugin="analytics"] .an-error {
+  padding: 14px; border: 1px solid var(--danger); border-radius: 8px;
+  color: var(--danger); background: var(--surface);
+}
+[data-plugin="analytics"] .an-foot { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+
+/* 窄屏：环图与图例改上下排 */
+@media (max-width: 720px) {
+  [data-plugin="analytics"] .an-donut-row { grid-template-columns: 1fr; }
+}
